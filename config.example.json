@@ -1,0 +1,18 @@
+{
+  "log": {
+    "level": "info",
+    "format": "text",
+    "add_source": true,
+    "no_color": false
+  },
+  "token": "",
+  "database": {
+    "debug": false,
+    "host": "",
+    "port": 5432,
+    "username": "stupidbot",
+    "password": "",
+    "database": "stupidbot",
+    "ssl_mode": "disable"
+  }
+}
