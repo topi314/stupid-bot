@@ -8,3 +8,9 @@ CREATE TABLE IF NOT EXISTS notes
     user_id    varchar(255) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS counters
+(
+    id    BIGSERIAL PRIMARY KEY,
+    count BIGINT DEFAULT 0
+);

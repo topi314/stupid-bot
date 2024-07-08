@@ -5,7 +5,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 )
 
-func (r *router) pingCommand(e *handler.CommandEvent) error {
+func (r *router) pingCommand(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	return e.CreateMessage(discord.MessageCreate{
 		Content: "Pong!",
 	})

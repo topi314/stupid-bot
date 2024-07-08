@@ -11,9 +11,10 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/mattn/go-colorable"
+	"github.com/topi314/tint"
+
 	"github.com/topi314/stupid-bot/commands"
 	"github.com/topi314/stupid-bot/stupidbot"
-	"github.com/topi314/tint"
 )
 
 //go:embed sql/schema.sql
@@ -38,10 +39,11 @@ func main() {
 	if err != nil {
 		slog.Error("failed to create database", tint.Err(err))
 		os.Exit(-1)
-
 	}
 
-	b := stupidbot.New(cfg, client, db)
+	translator := stupidbot.NewTranslator()
+
+	b := stupidbot.New(cfg, client, db, translator)
 	client.AddEventListeners(commands.Router(b))
 
 	if err = handler.SyncCommands(client, commands.Commands, nil); err != nil {

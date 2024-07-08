@@ -157,3 +157,19 @@ func (d *Database) DeleteNoteByName(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+func (d *Database) CreateCounter(ctx context.Context) (int, error) {
+	var id int
+	if err := d.db.GetContext(ctx, &id, "INSERT INTO counters DEFAULT VALUES RETURNING id"); err != nil {
+		return 0, fmt.Errorf("failed to create counter: %w", err)
+	}
+	return id, nil
+}
+
+func (d *Database) IncrementCounter(ctx context.Context, id int) (int, error) {
+	var count int
+	if err := d.db.GetContext(ctx, &count, "UPDATE counters SET count = count + 1 WHERE id = $1 RETURNING count", id); err != nil {
+		return 0, fmt.Errorf("failed to increment counter: %w", err)
+	}
+	return count, nil
+}

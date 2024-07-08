@@ -57,7 +57,6 @@ func (c DatabaseConfig) PostgresDataSourceName() string {
 		c.Database,
 		c.SSLMode,
 	)
-
 }
 
 func (c DatabaseConfig) String() string {

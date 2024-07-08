@@ -6,6 +6,56 @@ import (
 
 var Commands = []discord.ApplicationCommandCreate{
 	discord.SlashCommandCreate{
+		Name:        "translate",
+		Description: "Translates text",
+		Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionString{
+				Name:        "text",
+				Description: "The text to translate",
+				Required:    true,
+			},
+			discord.ApplicationCommandOptionString{
+				Name:        "from",
+				Description: "The language to translate from",
+			},
+			discord.ApplicationCommandOptionString{
+				Name:        "to",
+				Description: "The language to translate to",
+			},
+		},
+		IntegrationTypes: []discord.ApplicationIntegrationType{
+			discord.ApplicationIntegrationTypeUserInstall,
+		},
+		Contexts: []discord.InteractionContextType{
+			discord.InteractionContextTypeGuild,
+			discord.InteractionContextTypeBotDM,
+			discord.InteractionContextTypePrivateChannel,
+		},
+	},
+	discord.MessageCommandCreate{
+		Name: "translate",
+		IntegrationTypes: []discord.ApplicationIntegrationType{
+			discord.ApplicationIntegrationTypeUserInstall,
+		},
+		Contexts: []discord.InteractionContextType{
+			discord.InteractionContextTypeGuild,
+			discord.InteractionContextTypeBotDM,
+			discord.InteractionContextTypePrivateChannel,
+		},
+	},
+	discord.SlashCommandCreate{
+		Name:        "counter",
+		Description: "Creates a counter",
+		IntegrationTypes: []discord.ApplicationIntegrationType{
+			discord.ApplicationIntegrationTypeUserInstall,
+		},
+		Contexts: []discord.InteractionContextType{
+			discord.InteractionContextTypeGuild,
+			discord.InteractionContextTypeBotDM,
+			discord.InteractionContextTypePrivateChannel,
+		},
+	},
+	discord.SlashCommandCreate{
 		Name:        "ping",
 		Description: "Replies with pong!",
 		IntegrationTypes: []discord.ApplicationIntegrationType{
@@ -42,7 +92,7 @@ var Commands = []discord.ApplicationCommandCreate{
 		},
 	},
 	discord.UserCommandCreate{
-		Name: "note",
+		Name: "create-note",
 		IntegrationTypes: []discord.ApplicationIntegrationType{
 			discord.ApplicationIntegrationTypeUserInstall,
 		},
@@ -53,7 +103,7 @@ var Commands = []discord.ApplicationCommandCreate{
 		},
 	},
 	discord.MessageCommandCreate{
-		Name: "note",
+		Name: "create-note",
 		IntegrationTypes: []discord.ApplicationIntegrationType{
 			discord.ApplicationIntegrationTypeUserInstall,
 		},
@@ -156,6 +206,18 @@ var Commands = []discord.ApplicationCommandCreate{
 				},
 			},
 		},
+		IntegrationTypes: []discord.ApplicationIntegrationType{
+			discord.ApplicationIntegrationTypeUserInstall,
+		},
+		Contexts: []discord.InteractionContextType{
+			discord.InteractionContextTypeGuild,
+			discord.InteractionContextTypeBotDM,
+			discord.InteractionContextTypePrivateChannel,
+		},
+	},
+	discord.SlashCommandCreate{
+		Name:        "helo",
+		Description: "Replies with helo cat",
 		IntegrationTypes: []discord.ApplicationIntegrationType{
 			discord.ApplicationIntegrationTypeUserInstall,
 		},

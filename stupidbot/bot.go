@@ -7,18 +7,20 @@ import (
 	"github.com/disgoorg/disgo/bot"
 )
 
-func New(cfg Config, client bot.Client, database *Database) *Bot {
+func New(cfg Config, client bot.Client, database *Database, translator *Translator) *Bot {
 	return &Bot{
-		Cfg:      cfg,
-		Client:   client,
-		Database: database,
+		Cfg:        cfg,
+		Client:     client,
+		Database:   database,
+		Translator: translator,
 	}
 }
 
 type Bot struct {
-	Cfg      Config
-	Client   bot.Client
-	Database *Database
+	Cfg        Config
+	Client     bot.Client
+	Database   *Database
+	Translator *Translator
 }
 
 func (b *Bot) Start() error {

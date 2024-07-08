@@ -75,6 +75,8 @@ func (r *router) noteCreateUserModal(e *handler.ModalEvent) error {
 }
 
 func (r *router) noteMessageCommand(data discord.MessageCommandInteractionData, e *handler.CommandEvent) error {
+	content := discord.NewParagraphTextInput("content", "Content")
+	content.Value = data.TargetMessage().Content
 	return e.Modal(discord.ModalCreate{
 		CustomID: fmt.Sprintf("/notes/create/message/%s", data.TargetID()),
 		Title:    "Create Note",
@@ -82,27 +84,25 @@ func (r *router) noteMessageCommand(data discord.MessageCommandInteractionData, 
 			discord.NewActionRow(
 				discord.NewParagraphTextInput("name", "Name"),
 			),
+			discord.NewActionRow(
+				content,
+			),
 		},
 	})
 }
 
 func (r *router) noteCreateMessageModal(e *handler.ModalEvent) error {
 	name := e.Data.Text("name")
-	messageID := e.Vars["message_id"]
-
-	message, err := r.Client.Rest().GetMessage(e.Channel().ID(), snowflake.MustParse(messageID))
-	if err != nil {
-		return e.CreateMessage(createError("failed to get message", err))
-	}
+	content := e.Data.Text("content")
 
 	var guildID snowflake.ID
 	if e.GuildID() != nil {
 		guildID = *e.GuildID()
 	}
 
-	if err = r.Database.CreateNote(e.Ctx, stupidbot.Note{
+	if err := r.Database.CreateNote(e.Ctx, stupidbot.Note{
 		Name:      name,
-		Content:   message.Content,
+		Content:   content,
 		GuildID:   guildID,
 		ChannelID: e.Channel().ID(),
 	}); err != nil {
