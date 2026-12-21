@@ -38,15 +38,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags "-s -w" -o stupid-bot .
 
 
-# Certificates are the same everywhere too, and without a RUN in the last stage no other CPU has to be emulated.
-FROM --platform=$BUILDPLATFORM alpine AS certs
-
-RUN apk add --no-cache ca-certificates
-
-
+# alpine ships the CA certificates the bot needs for Discord and Google Translate.
 FROM alpine
 
-COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /build/stupid-bot /bin/stupid-bot
 
 ENTRYPOINT ["/bin/stupid-bot"]
