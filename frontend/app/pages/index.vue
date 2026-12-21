@@ -41,36 +41,10 @@ const stats = computed(() => {
     return [];
   }
   return [
-    {
-      label: "Notes",
-      value: o.notes,
-      icon: "i-lucide-notebook-pen",
-      to: "/notes",
-    },
-    {
-      label: "Open issues",
-      value: o.issues.open + o.issues.in_progress,
-      icon: "i-lucide-circle-dot",
-      to: "/issues",
-    },
-    {
-      label: "Counters",
-      value: o.counters,
-      icon: "i-lucide-mouse-pointer-click",
-      to: { hash: "#top-counters" },
-    },
-    {
-      label: "Clicks",
-      value: o.clicks,
-      icon: "i-lucide-hand",
-      to: { hash: "#top-counters" },
-    },
-    {
-      label: "User installs",
-      value: o.bot.user_installs ?? "?",
-      icon: "i-lucide-users",
-      to: undefined,
-    },
+    { label: "Open issues", value: o.issues.open + o.issues.in_progress, icon: "i-lucide-circle-dot", to: "/issues" },
+    { label: "Notes", value: o.notes, icon: "i-lucide-notebook-pen", to: "/notes" },
+    { label: "Counters", value: o.counters, icon: "i-lucide-mouse-pointer-click", to: { hash: "#top-counters" } },
+    { label: "Clicks", value: o.clicks, icon: "i-lucide-hand", to: { hash: "#top-counters" } },
   ];
 });
 </script>
@@ -80,8 +54,8 @@ const stats = computed(() => {
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" />
     <div v-else-if="status === 'pending' && !overview" class="space-y-4">
       <USkeleton class="h-28 w-full" />
-      <div class="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <USkeleton v-for="i in 5" :key="i" class="h-24" />
+      <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <USkeleton v-for="i in 4" :key="i" class="h-24" />
       </div>
     </div>
     <template v-else-if="overview">
@@ -121,7 +95,7 @@ const stats = computed(() => {
         </div>
       </UCard>
 
-      <div class="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <component :is="stat.to ? NuxtLink : 'div'" v-for="stat in stats" :key="stat.label" :to="stat.to" class="group">
           <UCard class="h-full transition" :class="stat.to ? 'group-hover:bg-elevated group-hover:ring-primary/50' : ''">
             <div class="flex items-center gap-3">
