@@ -47,6 +47,10 @@ func New(b *bot.Bot) handler.Router {
 		r.SlashCommand("/list", c.noteListCommand)
 		r.SlashCommand("/search", c.noteSearchCommand)
 	})
+	r.Route("/create-issue", func(r handler.Router) {
+		r.MessageCommand("/", c.issueMessageCommand)
+		r.Modal("/{channel_id}/{message_id}", c.issueCreateModal)
+	})
 	r.Route("/issues", func(r handler.Router) {
 		r.SlashCommand("/create", c.issueCreateCommand)
 		r.SlashCommand("/list", c.issueListCommand)

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -298,4 +299,86 @@ func (c *commands) issueAutocomplete(e *handler.AutocompleteEvent) error {
 		})
 	}
 	return e.AutocompleteResult(choices)
+}
+
+var createIssueMessageCommand = discord.MessageCommandCreate{
+	Name: "create-issue",
+	IntegrationTypes: []discord.ApplicationIntegrationType{
+		discord.ApplicationIntegrationTypeUserInstall,
+	},
+	Contexts: []discord.InteractionContextType{
+		discord.InteractionContextTypeGuild,
+		discord.InteractionContextTypeBotDM,
+		discord.InteractionContextTypePrivateChannel,
+	},
+}
+
+// issueMessageCommand opens a form to create an issue from a message, with its first line as the title and its text as
+// the description.
+func (c *commands) issueMessageCommand(data discord.MessageCommandInteractionData, e *handler.CommandEvent) error {
+	message := data.TargetMessage()
+	content := strings.TrimSpace(message.Content)
+
+	title, _, _ := strings.Cut(content, "\n")
+	title = truncate(strings.TrimSpace(title), issues.MaxTitle)
+	description := truncate(content, issues.MaxDescription-200)
+
+	return e.Modal(discord.ModalCreate{
+		CustomID: fmt.Sprintf("/create-issue/%s/%s", e.Channel().ID(), message.ID),
+		Title:    "Create Issue",
+		Components: []discord.LayoutComponent{
+			discord.NewLabel("Title", discord.NewShortTextInput("title").
+				WithMaxLength(issues.MaxTitle).
+				WithValue(title)),
+			discord.NewLabel("Description", discord.NewParagraphTextInput("description").
+				WithMaxLength(issues.MaxDescription-200).
+				WithRequired(false).
+				WithValue(description)),
+		},
+	})
+}
+
+func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
+	title, description, msg := issues.Validate(e.Data.Text("title"), e.Data.Text("description"))
+	if msg != "" {
+		return e.CreateMessage(createMsg(msg))
+	}
+
+	// Link back to the message the issue came from.
+	guild := "@me"
+	if e.GuildID() != nil {
+		guild = e.GuildID().String()
+	}
+	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", guild, e.Vars["channel_id"], e.Vars["message_id"])
+	if description == "" {
+		description = "From " + link
+	} else {
+		description += "\n\nFrom " + link
+	}
+
+	issue, err := c.Database.CreateIssue(e.Ctx, dbsqlc.CreateIssueParams{
+		Title:       title,
+		Description: description,
+		CreatedBy:   int64(e.User().ID),
+	})
+	if err != nil {
+		return e.CreateMessage(createError("failed to create issue", err))
+	}
+
+	return e.CreateMessage(discord.MessageCreate{
+		Content: "Issue created!",
+		Embeds:  []discord.Embed{issueEmbed(issue)},
+		Flags:   discord.MessageFlagEphemeral,
+	})
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	// Cut on a rune boundary, so the text stays valid UTF-8.
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
 }
