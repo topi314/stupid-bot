@@ -1,5 +1,17 @@
 <script setup lang="ts">
-import type { NavigationMenuItem } from "@nuxt/ui";
+import type { DropdownMenuItem, NavigationMenuItem } from "@nuxt/ui";
+
+const me = useMe();
+
+async function logout() {
+  await $fetch("/api/discord/logout", { method: "POST" });
+  window.location.href = "/";
+}
+
+const userMenu = computed<DropdownMenuItem[][]>(() => [
+  [{ label: me.value?.name ?? "", type: "label", avatar: { src: me.value?.avatar_url || undefined } }],
+  [{ label: "Log out", icon: "i-lucide-log-out", onSelect: () => logout() }],
+]);
 
 const links: NavigationMenuItem[] = [
   { label: "Overview", to: "/", icon: "i-lucide-layout-dashboard", exact: true },
@@ -22,6 +34,15 @@ const links: NavigationMenuItem[] = [
 
       <template #right>
         <UColorModeButton />
+        <UDropdownMenu v-if="me?.logged_in" :items="userMenu">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            :avatar="{ src: me.avatar_url || undefined, alt: me.name }"
+            :label="me.name"
+            class="max-sm:[&>span:last-child]:hidden"
+          />
+        </UDropdownMenu>
       </template>
 
       <template #body>

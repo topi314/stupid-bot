@@ -11,7 +11,8 @@ const notes = computed<Note[]>({
   get: () => data.value?.notes ?? [],
   set: (value) => {
     if (data.value) {
-      data.value.notes = value;
+      // useFetch data only updates the page when it is replaced as a whole.
+      data.value = { ...data.value, notes: value };
     }
   },
 });
@@ -193,7 +194,7 @@ async function copy(note: Note) {
         {
           label: 'Update server names',
           icon: 'i-lucide-refresh-cw',
-          to: '/api/discord/login',
+          to: '/api/discord/login?rd=/notes',
           external: true,
         },
       ]"
@@ -210,9 +211,9 @@ async function copy(note: Note) {
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
           <div class="min-w-0 flex-1">
             <span class="font-semibold">{{ note.name }}</span>
-            <p v-if="note.content" class="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-sm text-muted">
+            <div v-if="note.content" class="mt-1 line-clamp-6 break-words text-sm text-muted">
               <DiscordText :text="note.content" :names="names" />
-            </p>
+            </div>
             <AttachmentList :attachments="note.attachments ?? []" />
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
               <span>{{ formatDate(note.created_at) }}</span>

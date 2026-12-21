@@ -109,7 +109,7 @@ const stats = computed(() => {
           </div>
           <UButton
             v-if="overview.bot.discord_login"
-            to="/api/discord/login"
+            to="/api/discord/login?rd=/"
             external
             icon="i-lucide-refresh-cw"
             label="Refresh names"
@@ -150,12 +150,12 @@ const stats = computed(() => {
           <ul v-else class="-my-1">
             <li v-for="issue in overview.open_issues" :key="issue.id">
               <NuxtLink
-                :to="{ path: '/issues', query: { q: `#${issue.id}` } }"
+                :to="{ path: '/issues', query: { issue: String(issue.id) } }"
                 class="-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition hover:bg-elevated"
               >
                 <UIcon :name="issueStatus(issue.status).icon" class="size-4 shrink-0" :class="issueStatus(issue.status).iconClass" />
                 <span class="text-sm text-dimmed tabular-nums">#{{ issue.id }}</span>
-                <span class="min-w-0 flex-1 truncate"><DiscordText :text="issue.title" /></span>
+                <span class="min-w-0 flex-1 truncate"><DiscordText :text="issue.title" inline /></span>
                 <span class="shrink-0 text-xs text-dimmed">{{ formatDate(issue.updated_at) }}</span>
               </NuxtLink>
             </li>

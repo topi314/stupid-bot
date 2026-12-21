@@ -66,6 +66,11 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 	var oauth *oauth2.Client
 	if cfg.OAuth.Enabled() {
 		oauth = oauth2.New(client.ApplicationID, cfg.OAuth.ClientSecret)
+		if len(cfg.OAuth.AllowedUsers) == 0 {
+			slog.Warn("oauth.allowed_users is empty, so nobody can log in to the website")
+		}
+	} else {
+		slog.Warn("oauth isn't set up, so the website has no login and anyone who reaches it can use it")
 	}
 
 	return &Bot{

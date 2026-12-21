@@ -18,6 +18,8 @@ type Attachment struct {
 	Width       *int32
 	Height      *int32
 	CreatedAt   pgtype.Timestamptz
+	Key         pgtype.UUID
+	CommentID   *int64
 }
 
 type Counter struct {
@@ -48,6 +50,15 @@ type Issue struct {
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 	ClosedAt    pgtype.Timestamptz
+	ShareCode   *string
+}
+
+type IssueComment struct {
+	ID        int64
+	IssueID   int64
+	Content   string
+	AuthorID  int64
+	CreatedAt pgtype.Timestamptz
 }
 
 type Note struct {

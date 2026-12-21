@@ -26,7 +26,7 @@ export interface OpenIssue {
 }
 
 export interface Attachment {
-  id: number;
+  key: string;
   filename: string;
   content_type: string;
   size: number;
@@ -67,6 +67,8 @@ export interface Issue {
   updated_at: string;
   closed_at: string | null;
   attachments: Attachment[] | null;
+  comments: number;
+  share_code: string | null;
 }
 
 export interface Names {
@@ -84,5 +86,33 @@ export interface NotesResponse {
 
 export interface IssuesResponse {
   issues: Issue[];
+  names: Names;
+}
+
+export interface Me {
+  // auth is whether the website needs a login at all.
+  auth: boolean;
+  logged_in: boolean;
+  id: string | null;
+  name: string;
+  avatar_url: string;
+}
+
+export interface Comment {
+  id: number;
+  content: string;
+  author_id: string | null;
+  created_at: string;
+  attachments: Attachment[] | null;
+}
+
+export interface CommentsResponse {
+  comments: Comment[];
+  names: Names;
+}
+
+export interface SharedIssueResponse {
+  issue: Issue;
+  comments: Comment[];
   names: Names;
 }

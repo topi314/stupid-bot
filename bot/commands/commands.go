@@ -239,4 +239,5 @@ var Commands = []discord.ApplicationCommandCreate{
 	},
 	issuesCommand,
 	createIssueMessageCommand,
+	addToIssueMessageCommand,
 }

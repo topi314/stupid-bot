@@ -26,6 +26,9 @@ type issueResponse struct {
 	UpdatedAt   time.Time            `json:"updated_at"`
 	ClosedAt    *time.Time           `json:"closed_at"`
 	Attachments []attachmentResponse `json:"attachments"`
+	Comments    int64                `json:"comments"`
+	// ShareCode is in the issue's share link, nil while it isn't shared.
+	ShareCode *string `json:"share_code"`
 }
 
 func newIssueResponse(issue dbsqlc.Issue) issueResponse {
@@ -37,6 +40,7 @@ func newIssueResponse(issue dbsqlc.Issue) issueResponse {
 		CreatedBy:   Snowflake(issue.CreatedBy),
 		CreatedAt:   issue.CreatedAt.Time,
 		UpdatedAt:   issue.UpdatedAt.Time,
+		ShareCode:   issue.ShareCode,
 	}
 	if issue.ClosedAt.Valid {
 		response.ClosedAt = &issue.ClosedAt.Time
@@ -70,12 +74,22 @@ func (b *Bot) handleIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	byIssue := attachmentsBy(attachments, func(a dbsqlc.Attachment) *int64 { return a.IssueID })
+	commentCounts, err := b.Database.CountComments(r.Context(), ids)
+	if err != nil {
+		b.internalError(w, r, "failed to count comments", err)
+		return
+	}
+	comments := map[int64]int64{}
+	for _, count := range commentCounts {
+		comments[count.IssueID] = count.Count
+	}
 
 	response := make([]issueResponse, 0, len(list))
 	var request nameRequest
 	for _, issue := range list {
 		issueResponse := newIssueResponse(issue)
 		issueResponse.Attachments = byIssue[issue.ID]
+		issueResponse.Comments = comments[issue.ID]
 		response = append(response, issueResponse)
 		request.user(issue.CreatedBy)
 		request.mentions(issue.Title)
@@ -159,7 +173,8 @@ func (b *Bot) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attachments, err := b.Database.ListIssueAttachments(r.Context(), []int64{id})
+	// The issue's comments and their files go with it.
+	attachments, err := b.Database.ListAllIssueAttachments(r.Context(), id)
 	if err != nil {
 		b.internalError(w, r, "failed to list attachments", err)
 		return

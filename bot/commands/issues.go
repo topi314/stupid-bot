@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/topi314/stupid-bot/bot"
 	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
 	"github.com/topi314/stupid-bot/internal/issues"
 )
@@ -78,6 +79,7 @@ var issuesCommand = discord.SlashCommandCreate{
 			Description: "Closes an issue",
 			Options:     []discord.ApplicationCommandOption{issueOption, privateOption},
 		},
+		issueCommentSubCommand,
 		discord.ApplicationCommandOptionSubCommand{
 			Name:        "reopen",
 			Description: "Reopens a closed issue",
@@ -325,18 +327,23 @@ func (c *commands) issueMessageCommand(data discord.MessageCommandInteractionDat
 	title = truncate(strings.TrimSpace(title), issues.MaxTitle)
 	description := truncate(content, issues.MaxDescription-200)
 
+	components := []discord.LayoutComponent{
+		discord.NewLabel("Title", discord.NewShortTextInput("title").
+			WithMaxLength(issues.MaxTitle).
+			WithValue(title)),
+		discord.NewLabel("Description", discord.NewParagraphTextInput("description").
+			WithMaxLength(issues.MaxDescription-200).
+			WithRequired(false).
+			WithValue(description)),
+	}
+	if note, ok := attachmentNote(message.Attachments, "issue"); ok {
+		components = append(components, note)
+	}
+
 	return e.Modal(discord.ModalCreate{
-		CustomID: fmt.Sprintf("/create-issue/%s/%s", e.Channel().ID(), message.ID),
-		Title:    "Create Issue",
-		Components: []discord.LayoutComponent{
-			discord.NewLabel("Title", discord.NewShortTextInput("title").
-				WithMaxLength(issues.MaxTitle).
-				WithValue(title)),
-			discord.NewLabel("Description", discord.NewParagraphTextInput("description").
-				WithMaxLength(issues.MaxDescription-200).
-				WithRequired(false).
-				WithValue(description)),
-		},
+		CustomID:   fmt.Sprintf("/create-issue/%s/%s", e.Channel().ID(), message.ID),
+		Title:      "Create Issue",
+		Components: components,
 	})
 }
 
@@ -347,11 +354,7 @@ func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
 	}
 
 	// Link back to the message the issue came from.
-	guild := "@me"
-	if e.GuildID() != nil {
-		guild = e.GuildID().String()
-	}
-	link := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", guild, e.Vars["channel_id"], e.Vars["message_id"])
+	link := messageLink(e.GuildID(), e.Vars["channel_id"], e.Vars["message_id"])
 	if description == "" {
 		description = "From " + link
 	} else {
@@ -379,7 +382,7 @@ func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
 
 	content := "Issue created!"
 	if attachments := c.TakeAttachments(messageID); len(attachments) > 0 {
-		saved, failed := c.SaveAttachments(e.Ctx, nil, &issue.ID, attachments)
+		saved, failed := c.SaveAttachments(e.Ctx, bot.IssueOwner(issue.ID), attachments)
 		content += attachmentSummary(saved, failed)
 	}
 	embeds := []discord.Embed{issueEmbed(issue)}

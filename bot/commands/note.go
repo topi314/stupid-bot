@@ -11,6 +11,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/topi314/stupid-bot/bot"
 	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
 )
 
@@ -133,16 +134,21 @@ func (c *commands) noteMessageCommand(data discord.MessageCommandInteractionData
 	// The form doesn't carry the message's attachments, so keep them until it is sent.
 	c.RememberAttachments(message.ID, message.Attachments)
 
+	components := []discord.LayoutComponent{
+		discord.NewLabel("Name", discord.NewShortTextInput("name")),
+		// A message of only attachments needs no text.
+		discord.NewLabel("Content", discord.NewParagraphTextInput("content").
+			WithValue(message.Content).
+			WithRequired(len(message.Attachments) == 0)),
+	}
+	if note, ok := attachmentNote(message.Attachments, "note"); ok {
+		components = append(components, note)
+	}
+
 	return e.Modal(discord.ModalCreate{
-		CustomID: fmt.Sprintf("/notes/create/message/%s", message.ID),
-		Title:    "Create Note",
-		Components: []discord.LayoutComponent{
-			discord.NewLabel("Name", discord.NewShortTextInput("name")),
-			// A message of only attachments needs no text.
-			discord.NewLabel("Content", discord.NewParagraphTextInput("content").
-				WithValue(message.Content).
-				WithRequired(len(message.Attachments) == 0)),
-		},
+		CustomID:   fmt.Sprintf("/notes/create/message/%s", message.ID),
+		Title:      "Create Note",
+		Components: components,
 	})
 }
 
@@ -170,7 +176,7 @@ func (c *commands) noteCreateMessageModal(e *handler.ModalEvent) error {
 
 	content := "Note created from message!"
 	if attachments := c.TakeAttachments(messageID); len(attachments) > 0 {
-		saved, failed := c.SaveAttachments(e.Ctx, &note.ID, nil, attachments)
+		saved, failed := c.SaveAttachments(e.Ctx, bot.NoteOwner(note.ID), attachments)
 		content += attachmentSummary(saved, failed)
 	}
 	_, err = e.UpdateInteractionResponse(updateMsg(content))

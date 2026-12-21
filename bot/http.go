@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // maxBodySize caps request bodies; the biggest is a note's content.
@@ -99,4 +100,10 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isForeignKeyViolation reports whether a row refers to one that doesn't exist, like a comment on a deleted issue.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }

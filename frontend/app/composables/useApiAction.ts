@@ -13,6 +13,11 @@ export function useApiAction() {
       }
       return result ?? null;
     } catch (error) {
+      // The login ran out, so log in again and come back.
+      if ((error as { statusCode?: number })?.statusCode === 401) {
+        window.location.href = loginURL(useRoute().fullPath);
+        return undefined;
+      }
       toast.add({
         title: errorMessage(error),
         color: "error",

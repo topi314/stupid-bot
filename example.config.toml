@@ -10,16 +10,19 @@ sync_commands = true
 # guild ids to sync commands to, leave empty to sync globally
 guild_ids = []
 
-# the website, it has no login of its own, put it behind a proxy which handles that (like Authelia)
+# the website and its API
 [server]
 address = ":8080"
 
-# log in with Discord on the website to read the names of your servers, off while either is empty
+# the website's login with Discord, which also reads the names of your servers
+# while client_secret or public_url is empty there is no login, and anyone who reaches the website can use it
 [oauth]
 # the application's client secret from the Discord Developer Portal
 client_secret = ""
 # where the website is reachable, <public_url>/api/discord/callback has to be added as a redirect in the Developer Portal
 public_url = ""
+# the Discord user IDs that may use the website
+allowed_users = []
 
 # where the attachments of notes and issues are saved
 [storage]

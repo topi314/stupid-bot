@@ -56,3 +56,14 @@ LIMIT 25;
 SELECT status, count(*)::BIGINT AS count
 FROM issues
 GROUP BY status;
+
+-- name: SetIssueShareCode :one
+UPDATE issues
+SET share_code = $2
+WHERE id = $1
+RETURNING *;
+
+-- name: GetIssueByShareCode :one
+SELECT *
+FROM issues
+WHERE share_code = $1;

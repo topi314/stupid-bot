@@ -81,14 +81,17 @@ func (c ServerConfig) String() string {
 	return fmt.Sprintf("\n   Address: %s", c.Address)
 }
 
-// OAuthConfig sets up logging in with Discord on the website, which reads the names of your servers. It is off while
-// either is empty.
+// OAuthConfig sets up logging in with Discord on the website. Only AllowedUsers get in, and logging in also reads the
+// names of your servers. While ClientSecret or PublicURL is empty there is no login, and anyone who reaches the website
+// can use it.
 type OAuthConfig struct {
 	// ClientSecret is the application's client secret from the Discord Developer Portal.
 	ClientSecret string `toml:"client_secret"`
 	// PublicURL is where the website is reachable, like https://stupid.topi.lol. <PublicURL>/api/discord/callback has to
 	// be added as a redirect in the Developer Portal.
 	PublicURL string `toml:"public_url"`
+	// AllowedUsers are the Discord user IDs that may use the website.
+	AllowedUsers []snowflake.ID `toml:"allowed_users"`
 }
 
 func (c OAuthConfig) Enabled() bool {
@@ -96,9 +99,10 @@ func (c OAuthConfig) Enabled() bool {
 }
 
 func (c OAuthConfig) String() string {
-	return fmt.Sprintf("\n   ClientSecret: %s\n   PublicURL: %s",
+	return fmt.Sprintf("\n   ClientSecret: %s\n   PublicURL: %s\n   AllowedUsers: %v",
 		strings.Repeat("*", len(c.ClientSecret)),
 		c.PublicURL,
+		c.AllowedUsers,
 	)
 }
 

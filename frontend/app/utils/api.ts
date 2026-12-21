@@ -62,3 +62,8 @@ export function formatSize(bytes: number): string {
   }
   return `${unit === 0 ? size : size.toFixed(1)} ${units[unit]}`;
 }
+
+// loginURL starts a Discord login that comes back to path.
+export function loginURL(path: string): string {
+  return `/api/discord/login?rd=${encodeURIComponent(path)}`;
+}

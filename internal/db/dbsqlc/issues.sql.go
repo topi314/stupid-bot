@@ -43,7 +43,7 @@ func (q *Queries) CountIssuesByStatus(ctx context.Context) ([]CountIssuesByStatu
 const createIssue = `-- name: CreateIssue :one
 INSERT INTO issues (title, description, created_by)
 VALUES ($1, $2, $3)
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
 `
 
 type CreateIssueParams struct {
@@ -64,6 +64,7 @@ func (q *Queries) CreateIssue(ctx context.Context, arg CreateIssueParams) (Issue
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.ShareCode,
 	)
 	return i, err
 }
@@ -83,7 +84,7 @@ func (q *Queries) DeleteIssue(ctx context.Context, id int64) (int64, error) {
 }
 
 const getIssue = `-- name: GetIssue :one
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
 FROM issues
 WHERE id = $1
 `
@@ -100,12 +101,36 @@ func (q *Queries) GetIssue(ctx context.Context, id int64) (Issue, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.ShareCode,
+	)
+	return i, err
+}
+
+const getIssueByShareCode = `-- name: GetIssueByShareCode :one
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
+FROM issues
+WHERE share_code = $1
+`
+
+func (q *Queries) GetIssueByShareCode(ctx context.Context, shareCode *string) (Issue, error) {
+	row := q.db.QueryRow(ctx, getIssueByShareCode, shareCode)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.ShareCode,
 	)
 	return i, err
 }
 
 const listIssues = `-- name: ListIssues :many
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
 FROM issues
 WHERE $1::TEXT IS NULL
    OR status = $1
@@ -130,6 +155,7 @@ func (q *Queries) ListIssues(ctx context.Context, status *string) ([]Issue, erro
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ClosedAt,
+			&i.ShareCode,
 		); err != nil {
 			return nil, err
 		}
@@ -181,6 +207,35 @@ func (q *Queries) SearchIssues(ctx context.Context, arg SearchIssuesParams) ([]S
 	return items, nil
 }
 
+const setIssueShareCode = `-- name: SetIssueShareCode :one
+UPDATE issues
+SET share_code = $2
+WHERE id = $1
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
+`
+
+type SetIssueShareCodeParams struct {
+	ID        int64
+	ShareCode *string
+}
+
+func (q *Queries) SetIssueShareCode(ctx context.Context, arg SetIssueShareCodeParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, setIssueShareCode, arg.ID, arg.ShareCode)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.ShareCode,
+	)
+	return i, err
+}
+
 const setIssueStatus = `-- name: SetIssueStatus :one
 UPDATE issues
 SET status     = $2,
@@ -190,7 +245,7 @@ SET status     = $2,
                      ELSE now() END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
 `
 
 type SetIssueStatusParams struct {
@@ -210,6 +265,7 @@ func (q *Queries) SetIssueStatus(ctx context.Context, arg SetIssueStatusParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.ShareCode,
 	)
 	return i, err
 }
@@ -225,7 +281,7 @@ SET title       = $2,
                       ELSE now() END,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code
 `
 
 type UpdateIssueParams struct {
@@ -252,6 +308,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg UpdateIssueParams) (Issue
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.ShareCode,
 	)
 	return i, err
 }

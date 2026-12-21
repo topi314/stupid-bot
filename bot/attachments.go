@@ -79,15 +79,26 @@ func (b *Bot) TakeAttachments(messageID snowflake.ID) []discord.Attachment {
 	return pending.attachments
 }
 
-// SaveAttachments downloads the attachments and saves them for a note or an issue. It returns how many it saved and
-// the names of the files it couldn't save.
-func (b *Bot) SaveAttachments(ctx context.Context, noteID *int64, issueID *int64, attachments []discord.Attachment) (int, []string) {
+// AttachmentOwner is what an attachment belongs to: a note, an issue or a comment. Exactly one is set.
+type AttachmentOwner struct {
+	NoteID    *int64
+	IssueID   *int64
+	CommentID *int64
+}
+
+func NoteOwner(id int64) AttachmentOwner    { return AttachmentOwner{NoteID: &id} }
+func IssueOwner(id int64) AttachmentOwner   { return AttachmentOwner{IssueID: &id} }
+func CommentOwner(id int64) AttachmentOwner { return AttachmentOwner{CommentID: &id} }
+
+// SaveAttachments downloads the attachments of a Discord message and saves them. It returns how many it saved and the
+// names of the files it couldn't save.
+func (b *Bot) SaveAttachments(ctx context.Context, owner AttachmentOwner, attachments []discord.Attachment) (int, []string) {
 	var (
 		saved  int
 		failed []string
 	)
 	for _, attachment := range attachments {
-		if err := b.saveAttachment(ctx, noteID, issueID, attachment); err != nil {
+		if err := b.saveAttachment(ctx, owner, attachment); err != nil {
 			slog.WarnContext(ctx, "failed to save attachment", slog.String("filename", attachment.Filename), tint.Err(err))
 			failed = append(failed, attachment.Filename)
 			continue
@@ -97,7 +108,7 @@ func (b *Bot) SaveAttachments(ctx context.Context, noteID *int64, issueID *int64
 	return saved, failed
 }
 
-func (b *Bot) saveAttachment(ctx context.Context, noteID *int64, issueID *int64, attachment discord.Attachment) error {
+func (b *Bot) saveAttachment(ctx context.Context, owner AttachmentOwner, attachment discord.Attachment) error {
 	if attachment.Size > maxAttachmentSize {
 		return fmt.Errorf("file is bigger than %d MB", maxAttachmentSize>>20)
 	}
@@ -117,47 +128,57 @@ func (b *Bot) saveAttachment(ctx context.Context, noteID *int64, issueID *int64,
 		return fmt.Errorf("failed to download: status %d", rs.StatusCode)
 	}
 
-	// Download next to where the file goes, and only move it there once it has a row.
-	tmp, err := os.CreateTemp(b.Config.Storage.Path, "download-*")
+	var contentType string
+	if attachment.ContentType != nil {
+		contentType = *attachment.ContentType
+	}
+	_, err = b.StoreFile(ctx, owner, attachment.Filename, contentType, rs.Body, int32Ptr(attachment.Width), int32Ptr(attachment.Height))
+	return err
+}
+
+// StoreFile saves a file for its owner, from a Discord message or an upload on the website.
+func (b *Bot) StoreFile(ctx context.Context, owner AttachmentOwner, filename string, contentType string, r io.Reader, width *int32, height *int32) (dbsqlc.Attachment, error) {
+	// Write next to where the file goes, and only move it there once it has a row.
+	tmp, err := os.CreateTemp(b.Config.Storage.Path, "upload-*")
 	if err != nil {
-		return err
+		return dbsqlc.Attachment{}, err
 	}
 	defer func() {
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 	}()
-	size, err := io.Copy(tmp, io.LimitReader(rs.Body, maxAttachmentSize+1))
+	size, err := io.Copy(tmp, io.LimitReader(r, maxAttachmentSize+1))
 	if err != nil {
-		return fmt.Errorf("failed to download: %w", err)
+		return dbsqlc.Attachment{}, fmt.Errorf("failed to read file: %w", err)
 	}
 	if size > maxAttachmentSize {
-		return fmt.Errorf("file is bigger than %d MB", maxAttachmentSize>>20)
+		return dbsqlc.Attachment{}, fmt.Errorf("file is bigger than %d MB", maxAttachmentSize>>20)
 	}
 	if err = tmp.Close(); err != nil {
-		return err
+		return dbsqlc.Attachment{}, err
 	}
 
-	contentType := "application/octet-stream"
-	if attachment.ContentType != nil && *attachment.ContentType != "" {
-		contentType = *attachment.ContentType
+	if contentType == "" {
+		contentType = "application/octet-stream"
 	}
 	row, err := b.Database.CreateAttachment(ctx, dbsqlc.CreateAttachmentParams{
-		NoteID:      noteID,
-		IssueID:     issueID,
-		Filename:    attachment.Filename,
+		NoteID:      owner.NoteID,
+		IssueID:     owner.IssueID,
+		CommentID:   owner.CommentID,
+		Filename:    filename,
 		ContentType: contentType,
 		Size:        size,
-		Width:       int32Ptr(attachment.Width),
-		Height:      int32Ptr(attachment.Height),
+		Width:       width,
+		Height:      height,
 	})
 	if err != nil {
-		return err
+		return dbsqlc.Attachment{}, err
 	}
 	if err = os.Rename(tmp.Name(), b.attachmentPath(row.ID)); err != nil {
 		_ = b.Database.DeleteAttachment(ctx, row.ID)
-		return err
+		return dbsqlc.Attachment{}, err
 	}
-	return nil
+	return row, nil
 }
 
 func (b *Bot) attachmentPath(id int64) string {

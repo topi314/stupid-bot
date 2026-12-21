@@ -18,10 +18,20 @@ func (b *Bot) routes() (http.Handler, error) {
 	mux.HandleFunc("POST /api/notes", b.handleCreateNote)
 	mux.HandleFunc("PATCH /api/notes/{note}", b.handleUpdateNote)
 	mux.HandleFunc("DELETE /api/notes/{note}", b.handleDeleteNote)
+	mux.HandleFunc("GET /api/me", b.handleMe)
 	mux.HandleFunc("GET /api/discord/login", b.handleDiscordLogin)
 	mux.HandleFunc("GET /api/discord/callback", b.handleDiscordCallback)
+	mux.HandleFunc("POST /api/discord/logout", b.handleLogout)
+	mux.HandleFunc("PUT /api/issues/{issue}/share", b.handleShareIssue)
+	mux.HandleFunc("DELETE /api/issues/{issue}/share", b.handleUnshareIssue)
+	mux.HandleFunc("GET /api/shared/issues/{code}", b.handleSharedIssue)
+	mux.HandleFunc("GET /api/shared/issues/{code}/attachments/{attachment}", b.handleSharedAttachment)
 	mux.HandleFunc("GET /api/attachments/{attachment}", b.handleAttachment)
 	mux.HandleFunc("GET /api/issues", b.handleIssues)
+	mux.HandleFunc("POST /api/issues/{issue}/attachments", b.handleIssueUpload)
+	mux.HandleFunc("GET /api/issues/{issue}/comments", b.handleComments)
+	mux.HandleFunc("POST /api/issues/{issue}/comments", b.handleCreateComment)
+	mux.HandleFunc("DELETE /api/issues/{issue}/comments/{comment}", b.handleDeleteComment)
 	mux.HandleFunc("POST /api/issues", b.handleCreateIssue)
 	mux.HandleFunc("PATCH /api/issues/{issue}", b.handleUpdateIssue)
 	mux.HandleFunc("DELETE /api/issues/{issue}", b.handleDeleteIssue)
@@ -42,7 +52,7 @@ func (b *Bot) routes() (http.Handler, error) {
 	}
 	mux.Handle("/", spa)
 
-	return securityHeaders(sameOrigin(gzipJSON(mux))), nil
+	return securityHeaders(sameOrigin(b.requireLogin(gzipJSON(mux)))), nil
 }
 
 func (b *Bot) internalError(w http.ResponseWriter, r *http.Request, msg string, err error) {

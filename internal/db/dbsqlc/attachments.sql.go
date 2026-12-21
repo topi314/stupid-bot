@@ -7,17 +7,20 @@ package dbsqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createAttachment = `-- name: CreateAttachment :one
-INSERT INTO attachments (note_id, issue_id, filename, content_type, size, width, height)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, note_id, issue_id, filename, content_type, size, width, height, created_at
+INSERT INTO attachments (note_id, issue_id, comment_id, filename, content_type, size, width, height)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, note_id, issue_id, filename, content_type, size, width, height, created_at, key, comment_id
 `
 
 type CreateAttachmentParams struct {
 	NoteID      *int64
 	IssueID     *int64
+	CommentID   *int64
 	Filename    string
 	ContentType string
 	Size        int64
@@ -29,6 +32,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 	row := q.db.QueryRow(ctx, createAttachment,
 		arg.NoteID,
 		arg.IssueID,
+		arg.CommentID,
 		arg.Filename,
 		arg.ContentType,
 		arg.Size,
@@ -46,6 +50,8 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		&i.Width,
 		&i.Height,
 		&i.CreatedAt,
+		&i.Key,
+		&i.CommentID,
 	)
 	return i, err
 }
@@ -61,14 +67,14 @@ func (q *Queries) DeleteAttachment(ctx context.Context, id int64) error {
 	return err
 }
 
-const getAttachment = `-- name: GetAttachment :one
-SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at
+const getAttachmentByKey = `-- name: GetAttachmentByKey :one
+SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at, key, comment_id
 FROM attachments
-WHERE id = $1
+WHERE key = $1
 `
 
-func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, error) {
-	row := q.db.QueryRow(ctx, getAttachment, id)
+func (q *Queries) GetAttachmentByKey(ctx context.Context, key pgtype.UUID) (Attachment, error) {
+	row := q.db.QueryRow(ctx, getAttachmentByKey, key)
 	var i Attachment
 	err := row.Scan(
 		&i.ID,
@@ -80,12 +86,93 @@ func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, erro
 		&i.Width,
 		&i.Height,
 		&i.CreatedAt,
+		&i.Key,
+		&i.CommentID,
 	)
 	return i, err
 }
 
+const listAllIssueAttachments = `-- name: ListAllIssueAttachments :many
+SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at, key, comment_id
+FROM attachments
+WHERE attachments.issue_id = $1::BIGINT
+   OR attachments.comment_id IN (SELECT c.id FROM issue_comments c WHERE c.issue_id = $1::BIGINT)
+`
+
+// The attachments of an issue and of its comments, whose files go when it is deleted.
+func (q *Queries) ListAllIssueAttachments(ctx context.Context, issueID int64) ([]Attachment, error) {
+	rows, err := q.db.Query(ctx, listAllIssueAttachments, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Attachment{}
+	for rows.Next() {
+		var i Attachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.NoteID,
+			&i.IssueID,
+			&i.Filename,
+			&i.ContentType,
+			&i.Size,
+			&i.Width,
+			&i.Height,
+			&i.CreatedAt,
+			&i.Key,
+			&i.CommentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCommentAttachments = `-- name: ListCommentAttachments :many
+SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at, key, comment_id
+FROM attachments
+WHERE comment_id = ANY ($1::BIGINT[])
+ORDER BY id
+`
+
+func (q *Queries) ListCommentAttachments(ctx context.Context, commentIds []int64) ([]Attachment, error) {
+	rows, err := q.db.Query(ctx, listCommentAttachments, commentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Attachment{}
+	for rows.Next() {
+		var i Attachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.NoteID,
+			&i.IssueID,
+			&i.Filename,
+			&i.ContentType,
+			&i.Size,
+			&i.Width,
+			&i.Height,
+			&i.CreatedAt,
+			&i.Key,
+			&i.CommentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIssueAttachments = `-- name: ListIssueAttachments :many
-SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at
+SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at, key, comment_id
 FROM attachments
 WHERE issue_id = ANY ($1::BIGINT[])
 ORDER BY id
@@ -110,6 +197,8 @@ func (q *Queries) ListIssueAttachments(ctx context.Context, issueIds []int64) ([
 			&i.Width,
 			&i.Height,
 			&i.CreatedAt,
+			&i.Key,
+			&i.CommentID,
 		); err != nil {
 			return nil, err
 		}
@@ -122,7 +211,7 @@ func (q *Queries) ListIssueAttachments(ctx context.Context, issueIds []int64) ([
 }
 
 const listNoteAttachments = `-- name: ListNoteAttachments :many
-SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at
+SELECT id, note_id, issue_id, filename, content_type, size, width, height, created_at, key, comment_id
 FROM attachments
 WHERE note_id = ANY ($1::BIGINT[])
 ORDER BY id
@@ -147,6 +236,8 @@ func (q *Queries) ListNoteAttachments(ctx context.Context, noteIds []int64) ([]A
 			&i.Width,
 			&i.Height,
 			&i.CreatedAt,
+			&i.Key,
+			&i.CommentID,
 		); err != nil {
 			return nil, err
 		}

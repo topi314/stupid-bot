@@ -52,12 +52,18 @@ func New(b *bot.Bot) handler.Router {
 		r.MessageCommand("/", c.issueMessageCommand)
 		r.Modal("/{channel_id}/{message_id}", c.issueCreateModal)
 	})
+	r.Route("/add-to-issue", func(r handler.Router) {
+		r.MessageCommand("/", c.addToIssueCommand)
+		r.Modal("/{channel_id}/{message_id}", c.addToIssueModal)
+	})
 	r.Route("/issues", func(r handler.Router) {
 		r.SlashCommand("/create", c.issueCreateCommand)
 		r.SlashCommand("/list", c.issueListCommand)
 		r.SlashCommand("/show", c.issueShowCommand)
 		r.SlashCommand("/close", c.issueCloseCommand)
 		r.SlashCommand("/reopen", c.issueReopenCommand)
+		r.SlashCommand("/comment", c.issueCommentCommand)
+		r.Autocomplete("/comment", c.issueAutocomplete)
 		r.Autocomplete("/show", c.issueAutocomplete)
 		r.Autocomplete("/close", c.issueAutocomplete)
 		r.Autocomplete("/reopen", c.issueAutocomplete)

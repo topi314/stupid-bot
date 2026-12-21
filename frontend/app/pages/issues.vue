@@ -1,27 +1,23 @@
 <script setup lang="ts">
-import type { Issue, IssuesResponse, IssueStatus } from "~/utils/types";
+import type { DropdownMenuItem } from "@nuxt/ui";
+import type { Attachment, Issue, IssuesResponse, IssueStatus } from "~/utils/types";
 
 const { run, pending } = useApiAction();
-const { data, status, error } = useFetch<IssuesResponse>("/api/issues", {
-  lazy: true,
-  server: false,
-});
+const toast = useToast();
+const { data, status, error } = useFetch<IssuesResponse>("/api/issues", { lazy: true, server: false });
 
 const issues = computed<Issue[]>({
   get: () => data.value?.issues ?? [],
   set: (value) => {
     if (data.value) {
-      data.value.issues = value;
+      // useFetch data only updates the page when it is replaced as a whole.
+      data.value = { ...data.value, issues: value };
     }
   },
 });
 const names = computed(() => data.value?.names);
 
-const statusOrder: Record<IssueStatus, number> = {
-  in_progress: 0,
-  open: 1,
-  closed: 2,
-};
+const statusOrder: Record<IssueStatus, number> = { in_progress: 0, open: 1, closed: 2 };
 const sort = useQueryRef<"status" | "newest" | "oldest" | "updated" | "title">("sort", "status");
 const sortItems = [
   { label: "Status", value: "status", icon: "i-lucide-list-checks" },
@@ -32,24 +28,22 @@ const sortItems = [
 ];
 
 const tabs = computed(() => [
-  {
-    label: "Active",
-    value: "active",
-    badge: issues.value.filter((issue) => issue.status !== "closed").length,
-  },
-  ...issueStatuses.map((s) => ({
-    label: s.label,
-    value: s.value,
-    badge: issues.value.filter((issue) => issue.status === s.value).length,
-  })),
+  { label: "Active", value: "active", badge: issues.value.filter((issue) => issue.status !== "closed").length },
+  ...issueStatuses.map((s) => ({ label: s.label, value: s.value, badge: issues.value.filter((issue) => issue.status === s.value).length })),
   { label: "All", value: "all", badge: issues.value.length },
 ]);
-// The tab, search and sorting are kept in the URL, so the overview can link to a filtered list.
+// The tab, search, sorting and the opened issue are kept in the URL, so the overview can link to them.
 const tab = useQueryRef<string>("status", "active");
 const search = useQueryRef<string>("q", "");
+const opened = useQueryRef<string>("issue", "");
+
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase().replace(/^#/, "");
   const list = issues.value.filter((issue) => {
+    // The opened issue always shows, so a link to it works whatever the tab.
+    if (String(issue.id) === opened.value) {
+      return true;
+    }
     if (tab.value === "active" ? issue.status === "closed" : tab.value !== "all" && issue.status !== tab.value) {
       return false;
     }
@@ -69,12 +63,39 @@ const filtered = computed(() => {
   }
 });
 
+// Issues start collapsed. Clicking one shows its whole description, its files and its comments.
+const expanded = ref(new Set<number>(opened.value ? [Number(opened.value)] : []));
+function toggle(issue: Issue) {
+  const next = new Set(expanded.value);
+  if (next.has(issue.id)) {
+    next.delete(issue.id);
+    if (opened.value === String(issue.id)) {
+      opened.value = "";
+    }
+  } else {
+    next.add(issue.id);
+    opened.value = String(issue.id);
+  }
+  expanded.value = next;
+}
+
+// preview is the description's first line, for collapsed issues.
+function preview(issue: Issue): string {
+  return (
+    issue.description
+      .split("\n")
+      .find((line) => line.trim() && !line.startsWith("```"))
+      ?.replace(/^(#{1,3}|-#|>+|[-*]|\d+\.)\s+/, "") ?? ""
+  );
+}
+
 // The editor creates an issue when editing is null, and edits that issue otherwise.
 const editorOpen = ref(false);
 const editing = ref<Issue | null>(null);
 const editorTitle = ref("");
 const editorDescription = ref("");
 const editorStatus = ref<IssueStatus>("open");
+const editorFiles = ref<File[]>([]);
 const valid = computed(() => editorTitle.value.trim().length > 0 && editorTitle.value.trim().length <= 200 && editorDescription.value.length <= 4000);
 
 function openEditor(issue: Issue | null) {
@@ -82,60 +103,88 @@ function openEditor(issue: Issue | null) {
   editorTitle.value = issue?.title ?? "";
   editorDescription.value = issue?.description ?? "";
   editorStatus.value = issue?.status ?? "open";
+  editorFiles.value = [];
   editorOpen.value = true;
 }
 
 function replace(issue: Issue) {
   const index = issues.value.findIndex((existing) => existing.id === issue.id);
-  issues.value = index === -1 ? [issue, ...issues.value] : issues.value.map((existing) => (existing.id === issue.id ? issue : existing));
+  issues.value = index === -1 ? [issue, ...issues.value] : issues.value.map((existing) => (existing.id === issue.id ? { ...existing, ...issue } : existing));
 }
 
 async function saveIssue() {
-  const body = {
-    title: editorTitle.value.trim(),
-    description: editorDescription.value,
-    status: editorStatus.value,
-  };
+  const body = { title: editorTitle.value.trim(), description: editorDescription.value, status: editorStatus.value };
   const issue = editing.value
-    ? await run(
-        () =>
-          $fetch<Issue>(`/api/issues/${editing.value!.id}`, {
-            method: "PATCH",
-            body,
-          }),
-        "Issue saved",
-      )
-    : await run(() => $fetch<Issue>("/api/issues", { method: "POST", body }), "Issue created");
-  if (issue) {
-    replace(issue);
-    editorOpen.value = false;
+    ? await run(() => $fetch<Issue>(`/api/issues/${editing.value!.id}`, { method: "PATCH", body }), "Issue saved")
+    : await run(() => $fetch<Issue>("/api/issues", { method: "POST", body }));
+  if (!issue) {
+    return;
   }
+  if (editorFiles.value.length) {
+    const form = new FormData();
+    for (const file of editorFiles.value) {
+      form.append("files", file);
+    }
+    const uploaded = await run(() => $fetch<Attachment[]>(`/api/issues/${issue.id}/attachments`, { method: "POST", body: form }));
+    issue.attachments = [...(issue.attachments ?? []), ...(uploaded ?? [])];
+  }
+  if (!editing.value) {
+    toast.add({ title: "Issue created", color: "success", icon: "i-lucide-check" });
+  }
+  replace(issue);
+  editorOpen.value = false;
 }
 
 async function setStatus(issue: Issue, value: IssueStatus) {
   const updated = await run(() =>
-    $fetch<Issue>(`/api/issues/${issue.id}`, {
-      method: "PATCH",
-      body: {
-        title: issue.title,
-        description: issue.description,
-        status: value,
-      },
-    }),
+    $fetch<Issue>(`/api/issues/${issue.id}`, { method: "PATCH", body: { title: issue.title, description: issue.description, status: value } }),
   );
   if (updated) {
     replace(updated);
   }
 }
 
-function statusItems(issue: Issue) {
-  return issueStatuses
-    .filter((s) => s.value !== issue.status)
-    .map((s) => ({
-      label: s.label,
-      icon: s.icon,
-      onSelect: () => setStatus(issue, s.value),
-    }));
+function shareURL(issue: Issue): string {
+  return `${window.location.origin}/shared/issues/${issue.share_code}`;
+}
+
+async function copyShareLink(issue: Issue) {
+  await navigator.clipboard.writeText(shareURL(issue));
+  toast.add({ title: "Share link copied", description: "Anyone with it can see this issue, its comments and files.", color: "success", icon: "i-lucide-link" });
+}
+
+async function share(issue: Issue) {
+  const updated = await run(() => $fetch<Issue>(`/api/issues/${issue.id}/share`, { method: "PUT" }));
+  if (updated) {
+    replace(updated);
+    await copyShareLink(updated);
+  }
+}
+
+async function unshare(issue: Issue) {
+  const updated = await run(() => $fetch<Issue>(`/api/issues/${issue.id}/share`, { method: "DELETE" }), "The share link doesn't work anymore");
+  if (updated) {
+    replace(updated);
+  }
+}
+
+function menuItems(issue: Issue): DropdownMenuItem[][] {
+  const shareItems: DropdownMenuItem[] = issue.share_code
+    ? [
+        { label: "Copy share link", icon: "i-lucide-link", onSelect: () => copyShareLink(issue) },
+        { label: "Stop sharing", icon: "i-lucide-link-2-off", onSelect: () => unshare(issue) },
+      ]
+    : [{ label: "Share with a link", icon: "i-lucide-link", onSelect: () => share(issue) }];
+  return [
+    issueStatuses
+      .filter((s) => s.value !== issue.status)
+      .map((s) => ({ label: `Mark ${s.label.toLowerCase()}`, icon: s.icon, onSelect: () => setStatus(issue, s.value) })),
+    shareItems,
+    [
+      { label: "Edit", icon: "i-lucide-pencil", onSelect: () => openEditor(issue) },
+      { label: "Delete", icon: "i-lucide-trash-2", color: "error", onSelect: () => (deleting.value = issue) },
+    ],
+  ];
 }
 
 const deleting = ref<Issue | null>(null);
@@ -160,8 +209,8 @@ async function deleteIssue() {
     </div>
 
     <div class="mb-4 flex flex-wrap items-center gap-2">
-      <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" class="w-full sm:w-56" />
-      <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="w-full sm:w-48" />
+      <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" class="min-w-48 flex-[2]" />
+      <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="min-w-40 flex-1" />
       <UButton v-if="search" label="Clear" color="neutral" variant="ghost" icon="i-lucide-x" @click="search = ''" />
     </div>
 
@@ -169,26 +218,33 @@ async function deleteIssue() {
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" />
     <div v-else-if="status === 'pending' && !data" class="space-y-3">
-      <USkeleton v-for="i in 4" :key="i" class="h-20 w-full" />
+      <USkeleton v-for="i in 4" :key="i" class="h-16 w-full" />
     </div>
     <div v-else-if="!issues.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">No issues yet.</div>
-    <div v-else class="space-y-3">
-      <UCard v-for="issue in filtered" :key="issue.id" variant="subtle">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
-          <UIcon :name="issueStatus(issue.status).icon" class="mt-0.5 hidden size-5 shrink-0 sm:block" :class="issueStatus(issue.status).iconClass" />
+    <div v-else class="space-y-2">
+      <UCard v-for="issue in filtered" :key="issue.id" variant="subtle" :ui="{ body: 'p-0 sm:p-0' }">
+        <div
+          role="button"
+          tabindex="0"
+          :aria-expanded="expanded.has(issue.id)"
+          class="flex items-start gap-3 px-4 py-3 sm:px-5"
+          @click="toggle(issue)"
+          @keydown.enter.self="toggle(issue)"
+        >
+          <UIcon :name="issueStatus(issue.status).icon" class="mt-1 size-5 shrink-0" :class="issueStatus(issue.status).iconClass" />
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span class="text-dimmed">#{{ issue.id }}</span>
-              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''"
-                ><DiscordText :text="issue.title" :names="names"
-              /></span>
+              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''">
+                <DiscordText :text="issue.title" :names="names" inline />
+              </span>
               <UBadge :label="issueStatus(issue.status).label" :color="issueStatus(issue.status).color" variant="subtle" size="sm" />
+              <UBadge v-if="issue.share_code" label="Shared" icon="i-lucide-link" color="info" variant="subtle" size="sm" />
             </div>
-            <p v-if="issue.description" class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted">
-              <DiscordText :text="issue.description" :names="names" />
+            <p v-if="!expanded.has(issue.id) && preview(issue)" class="mt-0.5 truncate text-sm text-muted">
+              <DiscordText :text="preview(issue)" :names="names" inline />
             </p>
-            <AttachmentList :attachments="issue.attachments ?? []" />
-            <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
+            <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
               <span>Opened {{ formatDate(issue.created_at) }}</span>
               <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
               <span v-if="issue.created_by" class="flex items-center gap-1">
@@ -196,9 +252,11 @@ async function deleteIssue() {
                 <UIcon v-else name="i-lucide-user" />
                 {{ userLabel(names, issue.created_by) }}
               </span>
+              <span v-if="issue.comments" class="flex items-center gap-1"><UIcon name="i-lucide-message-square" />{{ issue.comments }}</span>
+              <span v-if="issue.attachments?.length" class="flex items-center gap-1"><UIcon name="i-lucide-paperclip" />{{ issue.attachments.length }}</span>
             </div>
           </div>
-          <div class="flex shrink-0 gap-1">
+          <div class="flex shrink-0 items-center gap-1" @click.stop>
             <UButton
               v-if="issue.status !== 'closed'"
               size="sm"
@@ -207,6 +265,7 @@ async function deleteIssue() {
               icon="i-lucide-circle-check"
               label="Close"
               :disabled="pending"
+              class="max-sm:hidden"
               @click="setStatus(issue, 'closed')"
             />
             <UButton
@@ -217,14 +276,21 @@ async function deleteIssue() {
               icon="i-lucide-rotate-ccw"
               label="Reopen"
               :disabled="pending"
+              class="max-sm:hidden"
               @click="setStatus(issue, 'open')"
             />
-            <UDropdownMenu :items="statusItems(issue)">
-              <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-chevron-down" aria-label="Change status" />
+            <UDropdownMenu :items="menuItems(issue)">
+              <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="More" />
             </UDropdownMenu>
-            <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-pencil" aria-label="Edit" @click="openEditor(issue)" />
-            <UButton size="sm" color="error" variant="ghost" icon="i-lucide-trash-2" aria-label="Delete" @click="deleting = issue" />
+            <UIcon name="i-lucide-chevron-down" class="size-5 text-dimmed transition" :class="expanded.has(issue.id) ? 'rotate-180' : ''" />
           </div>
+        </div>
+
+        <div v-if="expanded.has(issue.id)" class="space-y-4 border-t border-default px-4 py-4 sm:px-5">
+          <DiscordText v-if="issue.description" :text="issue.description" :names="names" class="text-sm" />
+          <p v-else class="text-sm text-dimmed">No description.</p>
+          <AttachmentList :attachments="issue.attachments ?? []" />
+          <IssueComments :issue-id="issue.id" @count="(count) => replace({ ...issue, comments: count })" />
         </div>
       </UCard>
       <p v-if="!filtered.length" class="text-muted">No issues match that.</p>
@@ -236,11 +302,14 @@ async function deleteIssue() {
           <UFormField label="Title" :hint="`${editorTitle.length}/200`">
             <UInput v-model="editorTitle" class="w-full" :maxlength="200" autofocus />
           </UFormField>
-          <UFormField label="Description" :hint="`${editorDescription.length}/4000`">
+          <UFormField label="Description" :hint="`${editorDescription.length}/4000`" description="Discord markdown works.">
             <UTextarea v-model="editorDescription" class="w-full" :rows="6" autoresize :maxlength="4000" />
           </UFormField>
           <UFormField v-if="editing" label="Status">
             <USelect v-model="editorStatus" :items="issueStatuses.map((s) => ({ label: s.label, value: s.value }))" class="w-full" />
+          </UFormField>
+          <UFormField :label="editing ? 'Add files' : 'Files'" description="Up to 10 files, 100 MB each.">
+            <UFileUpload v-model="editorFiles" multiple layout="list" label="Drop files here or click to pick" class="w-full" />
           </UFormField>
         </div>
       </template>
@@ -255,7 +324,7 @@ async function deleteIssue() {
     <UModal
       :open="!!deleting"
       :title="`Delete #${deleting?.id}?`"
-      description="This can't be undone. Closing keeps the issue around instead."
+      description="This can't be undone, its comments and files go too. Closing keeps the issue around instead."
       @update:open="(open) => !open && (deleting = null)"
     >
       <template #footer>
