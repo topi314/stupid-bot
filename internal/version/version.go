@@ -11,6 +11,8 @@ var (
 	Commit = "unknown"
 	// GoVersion is the Go version the binary was built with.
 	GoVersion = "unknown"
+	// SourceURL is where the code is, from the module path like https://github.com/topi314/stupid-bot.
+	SourceURL = ""
 )
 
 func init() {
@@ -19,6 +21,9 @@ func init() {
 		return
 	}
 	GoVersion = info.GoVersion
+	if info.Main.Path != "" {
+		SourceURL = "https://" + info.Main.Path
+	}
 	if info.Main.Version != "" && info.Main.Version != "(devel)" {
 		Version = info.Main.Version
 	}

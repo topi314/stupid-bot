@@ -19,6 +19,7 @@ import (
 	"github.com/disgoorg/disgo/oauth2"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/topi314/tint"
 
 	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
@@ -196,7 +197,11 @@ func (b *Bot) handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err = b.saveGuildNames(r.Context(), session.AccessToken); err != nil {
+	// Kept, so Refresh names can read the servers again without another login.
+	if err = b.saveOAuthToken(r.Context(), user.ID, session); err != nil {
+		slog.ErrorContext(r.Context(), "failed to save discord token", tint.Err(err))
+	}
+	if _, err = b.saveGuildNames(r.Context(), session.AccessToken); err != nil {
 		// The login still works, the names stay as they were.
 		slog.ErrorContext(r.Context(), "failed to save server names", tint.Err(err))
 	}
@@ -224,11 +229,12 @@ func (b *Bot) secureCookies() bool {
 	return strings.HasPrefix(b.Config.OAuth.PublicURL, "https://")
 }
 
-// saveGuildNames saves the names and icons of the logged-in user's servers, and looks up all names again.
-func (b *Bot) saveGuildNames(ctx context.Context, accessToken string) error {
+// saveGuildNames saves the names and icons of the logged-in user's servers, and looks up all names again. It returns
+// how many servers it saved.
+func (b *Bot) saveGuildNames(ctx context.Context, accessToken string) (int, error) {
 	guilds, err := b.userGuilds(ctx, accessToken)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -238,12 +244,84 @@ func (b *Bot) saveGuildNames(ctx context.Context, accessToken string) error {
 			iconURL = *icon
 		}
 		if err = b.Database.UpsertGuild(ctx, dbsqlc.UpsertGuildParams{ID: int64(guild.ID), Name: guild.Name, IconUrl: iconURL}); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	b.names.clear()
-	slog.InfoContext(ctx, "saved server names from discord login", slog.Int("servers", len(guilds)))
-	return nil
+	slog.InfoContext(ctx, "saved server names from discord", slog.Int("servers", len(guilds)))
+	return len(guilds), nil
+}
+
+func (b *Bot) saveOAuthToken(ctx context.Context, userID snowflake.ID, session oauth2.Session) error {
+	scopes := make([]string, len(session.Scopes))
+	for i, scope := range session.Scopes {
+		scopes[i] = string(scope)
+	}
+	return b.Database.UpsertOAuthToken(ctx, dbsqlc.UpsertOAuthTokenParams{
+		UserID:       int64(userID),
+		AccessToken:  session.AccessToken,
+		RefreshToken: session.RefreshToken,
+		Scopes:       strings.Join(scopes, " "),
+		TokenType:    string(session.TokenType),
+		ExpiresAt:    pgtype.Timestamptz{Time: session.Expiration, Valid: true},
+	})
+}
+
+// oauthSession is the Discord token kept from the user's last login, refreshed when it ran out.
+func (b *Bot) oauthSession(ctx context.Context, userID snowflake.ID) (oauth2.Session, error) {
+	token, err := b.Database.GetOAuthToken(ctx, int64(userID))
+	if err != nil {
+		return oauth2.Session{}, err
+	}
+	var scopes []discord.OAuth2Scope
+	for _, scope := range strings.Fields(token.Scopes) {
+		scopes = append(scopes, discord.OAuth2Scope(scope))
+	}
+	session := oauth2.Session{
+		AccessToken:  token.AccessToken,
+		RefreshToken: token.RefreshToken,
+		Scopes:       scopes,
+		TokenType:    discord.TokenType(token.TokenType),
+		Expiration:   token.ExpiresAt.Time,
+	}
+	// Refresh a little early, so it doesn't run out while it is used.
+	if time.Now().Add(time.Minute).Before(session.Expiration) {
+		return session, nil
+	}
+	if session, err = b.oauth.RefreshSession(session, rest.WithCtx(ctx)); err != nil {
+		return oauth2.Session{}, fmt.Errorf("failed to refresh discord token: %w", err)
+	}
+	if err = b.saveOAuthToken(ctx, userID, session); err != nil {
+		return oauth2.Session{}, err
+	}
+	return session, nil
+}
+
+// handleRefreshNames reads the names of your servers again with the Discord token from your login, and looks up all
+// other names again too.
+func (b *Bot) handleRefreshNames(w http.ResponseWriter, r *http.Request) {
+	if !b.authEnabled() {
+		writeError(w, http.StatusNotFound, "Discord login isn't set up, see oauth in the config")
+		return
+	}
+	userID, ok := b.sessionUser(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "Log in with Discord to use this")
+		return
+	}
+	session, err := b.oauthSession(r.Context(), userID)
+	if err != nil {
+		// Logged in before tokens were kept, or Discord took the token back: logging in again gets a new one.
+		slog.WarnContext(r.Context(), "no discord token to refresh names with", tint.Err(err))
+		writeError(w, http.StatusUnauthorized, "Log in with Discord again to refresh the names")
+		return
+	}
+	servers, err := b.saveGuildNames(r.Context(), session.AccessToken)
+	if err != nil {
+		b.internalError(w, r, "failed to refresh server names", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"servers": servers})
 }
 
 // userGuilds lists all servers of the logged-in user. Discord answers with at most 200 at a time.

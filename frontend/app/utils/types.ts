@@ -8,6 +8,7 @@ export interface BotInfo {
   commands: number;
   version: string;
   commit: string;
+  source_url: string;
   go_version: string;
   started_at: string;
   discord_login: boolean;

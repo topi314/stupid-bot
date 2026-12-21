@@ -2,7 +2,12 @@
 import type { Note, NotesResponse } from "~/utils/types";
 
 const { run, pending } = useApiAction();
-const { data, status, error } = useFetch<NotesResponse>("/api/notes", {
+const {
+  data,
+  status,
+  error,
+  refresh: refreshNotes,
+} = useFetch<NotesResponse>("/api/notes", {
   lazy: true,
   server: false,
 });
@@ -17,6 +22,12 @@ const notes = computed<Note[]>({
   },
 });
 const names = computed(() => data.value?.names);
+const { refreshNames, pending: refreshing } = useRefreshNames();
+async function refreshAll() {
+  if (await refreshNames()) {
+    await refreshNotes();
+  }
+}
 
 // Servers the bot couldn't name, which logging in with Discord fixes.
 const unnamedServers = computed(() => new Set(notes.value.map((note) => note.guild_id).filter((id): id is string => !!id && !names.value?.guilds[id])).size);
@@ -189,15 +200,8 @@ async function copy(note: Note) {
       variant="subtle"
       icon="i-lucide-server"
       :title="`${unnamedServers} ${unnamedServers === 1 ? 'server shows its ID' : 'servers show their ID'}`"
-      description="The bot isn't in your servers, so it can't look up their names. Log in with Discord once to load them."
-      :actions="[
-        {
-          label: 'Update server names',
-          icon: 'i-lucide-refresh-cw',
-          to: '/api/discord/login?rd=/notes',
-          external: true,
-        },
-      ]"
+      description="The bot isn't in your servers, so it reads their names from your Discord account. Servers you aren't in anymore stay as IDs."
+      :actions="[{ label: 'Refresh names', icon: 'i-lucide-refresh-cw', loading: refreshing, onClick: refreshAll }]"
     />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" />

@@ -22,6 +22,7 @@ func (b *Bot) routes() (http.Handler, error) {
 	mux.HandleFunc("GET /api/discord/login", b.handleDiscordLogin)
 	mux.HandleFunc("GET /api/discord/callback", b.handleDiscordCallback)
 	mux.HandleFunc("POST /api/discord/logout", b.handleLogout)
+	mux.HandleFunc("POST /api/names/refresh", b.handleRefreshNames)
 	mux.HandleFunc("PUT /api/issues/{issue}/share", b.handleShareIssue)
 	mux.HandleFunc("DELETE /api/issues/{issue}/share", b.handleUnshareIssue)
 	mux.HandleFunc("GET /api/shared/issues/{code}", b.handleSharedIssue)

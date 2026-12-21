@@ -70,3 +70,13 @@ type Note struct {
 	UserID    int64
 	CreatedAt pgtype.Timestamptz
 }
+
+type OauthToken struct {
+	UserID       int64
+	AccessToken  string
+	RefreshToken string
+	Scopes       string
+	TokenType    string
+	ExpiresAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}

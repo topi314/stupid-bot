@@ -26,6 +26,7 @@ type botInfo struct {
 	Commands     int       `json:"commands"`
 	Version      string    `json:"version"`
 	Commit       string    `json:"commit"`
+	SourceURL    string    `json:"source_url"`
 	GoVersion    string    `json:"go_version"`
 	StartedAt    time.Time `json:"started_at"`
 	// DiscordLogin is whether the website can log in with Discord to read server names.
@@ -124,6 +125,7 @@ func (b *Bot) botInfo(ctx context.Context) botInfo {
 		Commands:     len(b.Commands),
 		Version:      b.Version,
 		Commit:       b.Commit,
+		SourceURL:    version.SourceURL,
 		GoVersion:    version.GoVersion,
 		StartedAt:    b.Started,
 		DiscordLogin: b.oauth != nil,

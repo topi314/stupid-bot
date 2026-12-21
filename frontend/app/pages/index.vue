@@ -3,29 +3,15 @@ import type { Overview } from "~/utils/types";
 
 const { data: overview, status, error, refresh } = useFetch<Overview>("/api/overview", { lazy: true, server: false });
 
-// Logging in with Discord comes back here and says how it went.
-const route = useRoute();
-const router = useRouter();
-const toast = useToast();
-onMounted(() => {
-  const servers = route.query.discord_servers;
-  const problem = route.query.discord_error;
-  if (typeof servers === "string") {
-    toast.add({
-      title: `Saved the names of ${servers} servers`,
-      color: "success",
-      icon: "i-lucide-check",
-    });
-  } else if (typeof problem === "string") {
-    toast.add({
-      title: problem,
-      color: "error",
-      icon: "i-lucide-circle-alert",
-    });
-  } else {
-    return;
+const { refreshNames, pending: refreshing } = useRefreshNames();
+
+// commitURL links to the commit the bot was built from. A build with uncommitted changes says so after a +.
+const commitURL = computed(() => {
+  const bot = overview.value?.bot;
+  if (!bot?.source_url || bot.commit === "unknown") {
+    return undefined;
   }
-  router.replace({ query: {} });
+  return `${bot.source_url}/commit/${bot.commit.split("+")[0]}`;
 });
 
 // Refresh now and then, so the connection and latency stay current.
@@ -77,20 +63,21 @@ const stats = computed(() => {
               <UBadge v-else color="error" variant="subtle" icon="i-lucide-wifi-off" label="Not connected" />
             </div>
             <p class="mt-1 text-sm text-muted">
-              Up for {{ formatUptime(overview.bot.started_at) }} · {{ overview.bot.commands }} commands · {{ overview.bot.version }} ·
-              {{ overview.bot.commit.slice(0, 7) }} ({{ overview.bot.go_version }})
+              Up for {{ formatUptime(overview.bot.started_at) }} · {{ overview.bot.commands }} commands ·
+              <a v-if="commitURL" :href="commitURL" target="_blank" rel="noopener" class="hover:text-primary hover:underline" title="The commit on GitHub">
+                {{ overview.bot.version }}</a><span v-else>{{ overview.bot.version }}</span> ({{ overview.bot.go_version }})
             </p>
           </div>
           <UButton
             v-if="overview.bot.discord_login"
-            to="/api/discord/login?rd=/"
-            external
             icon="i-lucide-refresh-cw"
             label="Refresh names"
             color="neutral"
             variant="subtle"
-            title="Log in with Discord to read the names of your servers, which the bot can't look up itself, and look up user names again"
+            :loading="refreshing"
+            title="Read the names of your servers again, which the bot can't look up itself, and look up user names again"
             class="self-start sm:self-center"
+            @click="refreshNames()"
           />
         </div>
       </UCard>
