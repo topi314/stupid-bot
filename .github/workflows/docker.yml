@@ -56,17 +56,19 @@ jobs:
           cache-to: type=gha,mode=max
 
   deploy:
+    runs-on: ubuntu-latest
     needs:
       - build
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master'
+    env:
+      # A Watchtower update URL for the image.
+      DEPLOY_URL: ${{ secrets.DEPLOY_URL }}
     steps:
       - name: Deploy
-        if: ${{ env.TOKEN != '' }}
-        env:
-          TOKEN: ${{ secrets.TOKEN }}
-        uses: fjogeleit/http-request-action@v1
+        if: env.DEPLOY_URL != ''
+        uses: fjogeleit/http-request-action@v2
         with:
-          url: "https://watchtower.topi.wtf/v1/update?image=ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}"
+          url: ${{ env.DEPLOY_URL }}
           method: "POST"
-          timeout: 60000
-          customHeaders: '{"Authorization": "Bearer ${{ env.TOKEN }}"}'
+          timeout: 300000
+          customHeaders: '{"Authorization": "Bearer ${{ secrets.DEPLOY_TOKEN }}"}'
