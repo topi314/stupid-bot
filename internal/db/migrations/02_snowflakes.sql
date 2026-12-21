@@ -1,0 +1,13 @@
+ALTER TABLE notes
+    ALTER COLUMN guild_id TYPE BIGINT USING guild_id::BIGINT,
+    ALTER COLUMN channel_id TYPE BIGINT USING channel_id::BIGINT,
+    ALTER COLUMN user_id TYPE BIGINT USING user_id::BIGINT,
+    ALTER COLUMN created_at TYPE TIMESTAMPTZ,
+    ALTER COLUMN created_at SET NOT NULL;
+
+UPDATE counters
+SET count = 0
+WHERE count IS NULL;
+
+ALTER TABLE counters
+    ALTER COLUMN count SET NOT NULL;

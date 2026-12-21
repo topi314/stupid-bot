@@ -1,0 +1,125 @@
+package bot
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/disgoorg/disgo/rest"
+
+	"github.com/topi314/stupid-bot/internal/issues"
+	"github.com/topi314/stupid-bot/internal/version"
+)
+
+func (b *Bot) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type botInfo struct {
+	ID           Snowflake `json:"id"`
+	Name         string    `json:"name"`
+	AvatarURL    string    `json:"avatar_url"`
+	Connected    bool      `json:"connected"`
+	LatencyMS    int64     `json:"latency_ms"`
+	UserInstalls *int      `json:"user_installs"`
+	Commands     int       `json:"commands"`
+	Version      string    `json:"version"`
+	Commit       string    `json:"commit"`
+	GoVersion    string    `json:"go_version"`
+	StartedAt    time.Time `json:"started_at"`
+}
+
+type counterResponse struct {
+	ID    int64 `json:"id"`
+	Count int64 `json:"count"`
+}
+
+type overviewResponse struct {
+	Bot         botInfo           `json:"bot"`
+	Notes       int64             `json:"notes"`
+	Counters    int64             `json:"counters"`
+	Clicks      int64             `json:"clicks"`
+	Issues      map[string]int64  `json:"issues"`
+	TopCounters []counterResponse `json:"top_counters"`
+}
+
+func (b *Bot) handleOverview(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	notes, err := b.Database.CountNotes(ctx)
+	if err != nil {
+		b.internalError(w, r, "failed to count notes", err)
+		return
+	}
+	stats, err := b.Database.CounterStats(ctx)
+	if err != nil {
+		b.internalError(w, r, "failed to get counter stats", err)
+		return
+	}
+	top, err := b.Database.ListTopCounters(ctx, 10)
+	if err != nil {
+		b.internalError(w, r, "failed to list counters", err)
+		return
+	}
+
+	issueCounts, err := b.Database.CountIssuesByStatus(ctx)
+	if err != nil {
+		b.internalError(w, r, "failed to count issues", err)
+		return
+	}
+	issuesByStatus := map[string]int64{
+		issues.StatusOpen:       0,
+		issues.StatusInProgress: 0,
+		issues.StatusClosed:     0,
+	}
+	for _, count := range issueCounts {
+		issuesByStatus[count.Status] = count.Count
+	}
+
+	topCounters := make([]counterResponse, 0, len(top))
+	for _, counter := range top {
+		topCounters = append(topCounters, counterResponse{ID: counter.ID, Count: counter.Count})
+	}
+
+	writeJSON(w, http.StatusOK, overviewResponse{
+		Bot:         b.botInfo(ctx),
+		Notes:       notes,
+		Counters:    stats.Counters,
+		Clicks:      stats.Clicks,
+		Issues:      issuesByStatus,
+		TopCounters: topCounters,
+	})
+}
+
+func (b *Bot) botInfo(ctx context.Context) botInfo {
+	info := botInfo{
+		ID:        Snowflake(b.Discord.ApplicationID),
+		Commands:  len(b.Commands),
+		Version:   b.Version,
+		Commit:    b.Commit,
+		GoVersion: version.GoVersion,
+		StartedAt: b.Started,
+	}
+	if self, ok := b.Discord.Caches.SelfUser(); ok {
+		info.ID = Snowflake(self.ID)
+		info.Name = self.EffectiveName()
+		info.AvatarURL = self.EffectiveAvatarURL()
+	}
+	info.Connected = b.Connected()
+	if info.Connected {
+		info.LatencyMS = b.Discord.Gateway.Latency().Milliseconds()
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if app, err := b.Discord.Rest.GetCurrentApplication(rest.WithCtx(ctx)); err == nil {
+		info.UserInstalls = app.ApproximateUserInstallCount
+		if info.Name == "" {
+			info.Name = app.Name
+		}
+	} else {
+		slog.WarnContext(ctx, "failed to get application", slog.Any("err", err))
+	}
+	return info
+}

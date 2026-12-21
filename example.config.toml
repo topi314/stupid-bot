@@ -1,0 +1,23 @@
+[log]
+level = "info"
+format = "text" # text or json
+add_source = false
+no_color = false
+
+[bot]
+token = ""
+sync_commands = true
+# guild ids to sync commands to, leave empty to sync globally
+guild_ids = []
+
+# the website, it has no login of its own, put it behind a proxy which handles that (like Authelia)
+[server]
+address = ":8080"
+
+[database]
+host = "localhost" # use "db" with compose.yml
+port = 5432
+username = "stupid-bot"
+password = "password"
+database = "stupid-bot"
+ssl_mode = "disable"
