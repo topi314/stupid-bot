@@ -73,6 +73,8 @@ func (b *Bot) handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The button refreshes all names, so forget the cached user names and failed server lookups too.
+	b.names.clear()
 	slog.InfoContext(ctx, "saved server names from discord login", slog.Int("servers", len(guilds)))
 	discordLoginDone(w, r, len(guilds), "")
 }

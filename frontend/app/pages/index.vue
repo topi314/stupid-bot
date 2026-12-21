@@ -112,10 +112,10 @@ const stats = computed(() => {
             to="/api/discord/login"
             external
             icon="i-lucide-refresh-cw"
-            label="Update server names"
+            label="Refresh names"
             color="neutral"
             variant="subtle"
-            title="Log in with Discord to read the names of your servers, which the bot can't look up itself"
+            title="Log in with Discord to read the names of your servers, which the bot can't look up itself, and look up user names again"
             class="self-start sm:self-center"
           />
         </div>

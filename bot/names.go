@@ -109,6 +109,14 @@ func newNameCache() *nameCache {
 	}
 }
 
+// clear forgets everything cached, so names are looked up again.
+func (c *nameCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.users)
+	clear(c.guilds)
+}
+
 // resolveNames looks up the names of everything in the request.
 func (b *Bot) resolveNames(ctx context.Context, request nameRequest) names {
 	result := names{
