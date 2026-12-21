@@ -2,7 +2,10 @@
 import type { Issue, IssuesResponse, IssueStatus } from "~/utils/types";
 
 const { run, pending } = useApiAction();
-const { data, status, error } = useFetch<IssuesResponse>("/api/issues", { lazy: true, server: false });
+const { data, status, error } = useFetch<IssuesResponse>("/api/issues", {
+  lazy: true,
+  server: false,
+});
 
 const issues = computed<Issue[]>({
   get: () => data.value?.issues ?? [],
@@ -14,8 +17,12 @@ const issues = computed<Issue[]>({
 });
 const names = computed(() => data.value?.names);
 
-const statusOrder: Record<IssueStatus, number> = { in_progress: 0, open: 1, closed: 2 };
-const sort = ref<"status" | "newest" | "oldest" | "updated" | "title">("status");
+const statusOrder: Record<IssueStatus, number> = {
+  in_progress: 0,
+  open: 1,
+  closed: 2,
+};
+const sort = useQueryRef<"status" | "newest" | "oldest" | "updated" | "title">("sort", "status");
 const sortItems = [
   { label: "Status", value: "status", icon: "i-lucide-list-checks" },
   { label: "Newest", value: "newest", icon: "i-lucide-arrow-down-wide-narrow" },
@@ -25,12 +32,21 @@ const sortItems = [
 ];
 
 const tabs = computed(() => [
-  { label: "Active", value: "active", badge: issues.value.filter((issue) => issue.status !== "closed").length },
-  ...issueStatuses.map((s) => ({ label: s.label, value: s.value, badge: issues.value.filter((issue) => issue.status === s.value).length })),
+  {
+    label: "Active",
+    value: "active",
+    badge: issues.value.filter((issue) => issue.status !== "closed").length,
+  },
+  ...issueStatuses.map((s) => ({
+    label: s.label,
+    value: s.value,
+    badge: issues.value.filter((issue) => issue.status === s.value).length,
+  })),
   { label: "All", value: "all", badge: issues.value.length },
 ]);
-const tab = ref("active");
-const search = ref("");
+// The tab, search and sorting are kept in the URL, so the overview can link to a filtered list.
+const tab = useQueryRef<string>("status", "active");
+const search = useQueryRef<string>("q", "");
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase().replace(/^#/, "");
   const list = issues.value.filter((issue) => {
@@ -75,9 +91,20 @@ function replace(issue: Issue) {
 }
 
 async function saveIssue() {
-  const body = { title: editorTitle.value.trim(), description: editorDescription.value, status: editorStatus.value };
+  const body = {
+    title: editorTitle.value.trim(),
+    description: editorDescription.value,
+    status: editorStatus.value,
+  };
   const issue = editing.value
-    ? await run(() => $fetch<Issue>(`/api/issues/${editing.value!.id}`, { method: "PATCH", body }), "Issue saved")
+    ? await run(
+        () =>
+          $fetch<Issue>(`/api/issues/${editing.value!.id}`, {
+            method: "PATCH",
+            body,
+          }),
+        "Issue saved",
+      )
     : await run(() => $fetch<Issue>("/api/issues", { method: "POST", body }), "Issue created");
   if (issue) {
     replace(issue);
@@ -86,7 +113,16 @@ async function saveIssue() {
 }
 
 async function setStatus(issue: Issue, value: IssueStatus) {
-  const updated = await run(() => $fetch<Issue>(`/api/issues/${issue.id}`, { method: "PATCH", body: { title: issue.title, description: issue.description, status: value } }));
+  const updated = await run(() =>
+    $fetch<Issue>(`/api/issues/${issue.id}`, {
+      method: "PATCH",
+      body: {
+        title: issue.title,
+        description: issue.description,
+        status: value,
+      },
+    }),
+  );
   if (updated) {
     replace(updated);
   }
@@ -95,7 +131,11 @@ async function setStatus(issue: Issue, value: IssueStatus) {
 function statusItems(issue: Issue) {
   return issueStatuses
     .filter((s) => s.value !== issue.status)
-    .map((s) => ({ label: s.label, icon: s.icon, onSelect: () => setStatus(issue, s.value) }));
+    .map((s) => ({
+      label: s.label,
+      icon: s.icon,
+      onSelect: () => setStatus(issue, s.value),
+    }));
 }
 
 const deleting = ref<Issue | null>(null);
@@ -114,16 +154,15 @@ async function deleteIssue() {
 
 <template>
   <div>
-    <div class="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-      <div>
-        <h1 class="text-2xl font-semibold">Issues</h1>
-        <p class="text-sm text-muted">Also in Discord with <code>/issues create|list|show|close|reopen</code>, or the Create Issue command on a message.</p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" />
-        <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="w-44" />
-        <UButton icon="i-lucide-plus" label="New issue" @click="openEditor(null)" />
-      </div>
+    <div class="mb-4 flex items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold">Issues</h1>
+      <UButton icon="i-lucide-plus" label="New issue" @click="openEditor(null)" />
+    </div>
+
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+      <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" class="w-full sm:w-56" />
+      <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="w-full sm:w-48" />
+      <UButton v-if="search" label="Clear" color="neutral" variant="ghost" icon="i-lucide-x" @click="search = ''" />
     </div>
 
     <UTabs v-model="tab" :items="tabs" :content="false" variant="link" class="mb-4" />
@@ -132,9 +171,7 @@ async function deleteIssue() {
     <div v-else-if="status === 'pending' && !data" class="space-y-3">
       <USkeleton v-for="i in 4" :key="i" class="h-20 w-full" />
     </div>
-    <div v-else-if="!issues.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">
-      No issues yet. Create one here or with <code>/issues create</code>.
-    </div>
+    <div v-else-if="!issues.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">No issues yet.</div>
     <div v-else class="space-y-3">
       <UCard v-for="issue in filtered" :key="issue.id" variant="subtle">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
@@ -142,10 +179,15 @@ async function deleteIssue() {
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-dimmed">#{{ issue.id }}</span>
-              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''"><DiscordText :text="issue.title" :names="names" /></span>
+              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''"
+                ><DiscordText :text="issue.title" :names="names"
+              /></span>
               <UBadge :label="issueStatus(issue.status).label" :color="issueStatus(issue.status).color" variant="subtle" size="sm" />
             </div>
-            <p v-if="issue.description" class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted"><DiscordText :text="issue.description" :names="names" /></p>
+            <p v-if="issue.description" class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted">
+              <DiscordText :text="issue.description" :names="names" />
+            </p>
+            <AttachmentList :attachments="issue.attachments ?? []" />
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
               <span>Opened {{ formatDate(issue.created_at) }}</span>
               <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
@@ -157,8 +199,26 @@ async function deleteIssue() {
             </div>
           </div>
           <div class="flex shrink-0 gap-1">
-            <UButton v-if="issue.status !== 'closed'" size="sm" color="neutral" variant="ghost" icon="i-lucide-circle-check" label="Close" :disabled="pending" @click="setStatus(issue, 'closed')" />
-            <UButton v-else size="sm" color="neutral" variant="ghost" icon="i-lucide-rotate-ccw" label="Reopen" :disabled="pending" @click="setStatus(issue, 'open')" />
+            <UButton
+              v-if="issue.status !== 'closed'"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-circle-check"
+              label="Close"
+              :disabled="pending"
+              @click="setStatus(issue, 'closed')"
+            />
+            <UButton
+              v-else
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-rotate-ccw"
+              label="Reopen"
+              :disabled="pending"
+              @click="setStatus(issue, 'open')"
+            />
             <UDropdownMenu :items="statusItems(issue)">
               <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-chevron-down" aria-label="Change status" />
             </UDropdownMenu>
@@ -192,7 +252,12 @@ async function deleteIssue() {
       </template>
     </UModal>
 
-    <UModal :open="!!deleting" :title="`Delete #${deleting?.id}?`" description="This can't be undone. Closing keeps the issue around instead." @update:open="(open) => !open && (deleting = null)">
+    <UModal
+      :open="!!deleting"
+      :title="`Delete #${deleting?.id}?`"
+      description="This can't be undone. Closing keeps the issue around instead."
+      @update:open="(open) => !open && (deleting = null)"
+    >
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton label="Cancel" color="neutral" variant="ghost" @click="deleting = null" />

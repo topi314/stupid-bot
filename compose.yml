@@ -5,6 +5,8 @@ services:
       - "8080:8080"
     volumes:
       - ./config.toml:/var/lib/config.toml
+      # set storage.path to /var/lib/stupid-bot/attachments
+      - ./data/attachments:/var/lib/stupid-bot/attachments
     networks:
       - db
     depends_on:

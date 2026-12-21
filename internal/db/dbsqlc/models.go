@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Attachment struct {
+	ID          int64
+	NoteID      *int64
+	IssueID     *int64
+	Filename    string
+	ContentType string
+	Size        int64
+	Width       *int32
+	Height      *int32
+	CreatedAt   pgtype.Timestamptz
+}
+
 type Counter struct {
 	ID    int64
 	Count int64

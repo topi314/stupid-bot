@@ -25,7 +25,11 @@ export function errorMessage(error: unknown): string {
 export function formatUptime(since: string, now = Date.now()): string {
   let seconds = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
   const parts: string[] = [];
-  for (const [unit, length] of [["day", 86400], ["hour", 3600], ["minute", 60]] as const) {
+  for (const [unit, length] of [
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+  ] as const) {
     const count = Math.floor(seconds / length);
     seconds %= length;
     if (count > 0) parts.push(`${count} ${unit}${count === 1 ? "" : "s"}`);
@@ -45,4 +49,16 @@ export const issueStatuses = [
 
 export function issueStatus(value: string) {
   return issueStatuses.find((status) => status.value === value) ?? issueStatuses[0];
+}
+
+// formatSize formats a number of bytes like 1.4 MB.
+export function formatSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB"];
+  let size = bytes;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  return `${unit === 0 ? size : size.toFixed(1)} ${units[unit]}`;
 }

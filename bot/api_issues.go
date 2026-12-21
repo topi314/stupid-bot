@@ -17,14 +17,15 @@ type issuesResponse struct {
 }
 
 type issueResponse struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Status      string     `json:"status"`
-	CreatedBy   Snowflake  `json:"created_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	ClosedAt    *time.Time `json:"closed_at"`
+	ID          int64                `json:"id"`
+	Title       string               `json:"title"`
+	Description string               `json:"description"`
+	Status      string               `json:"status"`
+	CreatedBy   Snowflake            `json:"created_by"`
+	CreatedAt   time.Time            `json:"created_at"`
+	UpdatedAt   time.Time            `json:"updated_at"`
+	ClosedAt    *time.Time           `json:"closed_at"`
+	Attachments []attachmentResponse `json:"attachments"`
 }
 
 func newIssueResponse(issue dbsqlc.Issue) issueResponse {
@@ -59,10 +60,23 @@ func (b *Bot) handleIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ids := make([]int64, len(list))
+	for i, issue := range list {
+		ids[i] = issue.ID
+	}
+	attachments, err := b.Database.ListIssueAttachments(r.Context(), ids)
+	if err != nil {
+		b.internalError(w, r, "failed to list attachments", err)
+		return
+	}
+	byIssue := attachmentsBy(attachments, func(a dbsqlc.Attachment) *int64 { return a.IssueID })
+
 	response := make([]issueResponse, 0, len(list))
 	var request nameRequest
 	for _, issue := range list {
-		response = append(response, newIssueResponse(issue))
+		issueResponse := newIssueResponse(issue)
+		issueResponse.Attachments = byIssue[issue.ID]
+		response = append(response, issueResponse)
 		request.user(issue.CreatedBy)
 		request.mentions(issue.Title)
 		request.mentions(issue.Description)
@@ -145,6 +159,11 @@ func (b *Bot) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attachments, err := b.Database.ListIssueAttachments(r.Context(), []int64{id})
+	if err != nil {
+		b.internalError(w, r, "failed to list attachments", err)
+		return
+	}
 	deleted, err := b.Database.DeleteIssue(r.Context(), id)
 	if err != nil {
 		b.internalError(w, r, "failed to delete issue", err)
@@ -154,5 +173,6 @@ func (b *Bot) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "That issue doesn't exist anymore")
 		return
 	}
+	b.DeleteAttachmentFiles(attachments)
 	w.WriteHeader(http.StatusNoContent)
 }

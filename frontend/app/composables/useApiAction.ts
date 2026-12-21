@@ -13,7 +13,11 @@ export function useApiAction() {
       }
       return result ?? null;
     } catch (error) {
-      toast.add({ title: errorMessage(error), color: "error", icon: "i-lucide-circle-alert" });
+      toast.add({
+        title: errorMessage(error),
+        color: "error",
+        icon: "i-lucide-circle-alert",
+      });
       return undefined;
     } finally {
       pending.value = false;

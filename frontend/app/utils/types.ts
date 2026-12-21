@@ -10,11 +10,28 @@ export interface BotInfo {
   commit: string;
   go_version: string;
   started_at: string;
+  discord_login: boolean;
 }
 
 export interface Counter {
   id: number;
   count: number;
+}
+
+export interface OpenIssue {
+  id: number;
+  title: string;
+  status: IssueStatus;
+  updated_at: string;
+}
+
+export interface Attachment {
+  id: number;
+  filename: string;
+  content_type: string;
+  size: number;
+  width: number | null;
+  height: number | null;
 }
 
 export interface Overview {
@@ -24,6 +41,7 @@ export interface Overview {
   clicks: number;
   issues: Record<IssueStatus, number>;
   top_counters: Counter[];
+  open_issues: OpenIssue[];
 }
 
 export interface Note {
@@ -34,6 +52,7 @@ export interface Note {
   channel_id: string | null;
   user_id: string | null;
   created_at: string;
+  attachments: Attachment[] | null;
 }
 
 export type IssueStatus = "open" | "in_progress" | "closed";
@@ -47,6 +66,7 @@ export interface Issue {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  attachments: Attachment[] | null;
 }
 
 export interface Names {
@@ -59,6 +79,7 @@ export interface Names {
 export interface NotesResponse {
   notes: Note[];
   names: Names;
+  discord_login: boolean;
 }
 
 export interface IssuesResponse {

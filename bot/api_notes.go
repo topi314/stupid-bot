@@ -14,16 +14,19 @@ import (
 type notesResponse struct {
 	Notes []noteResponse `json:"notes"`
 	Names names          `json:"names"`
+	// DiscordLogin is whether the website can log in with Discord to read server names.
+	DiscordLogin bool `json:"discord_login"`
 }
 
 type noteResponse struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Content   string    `json:"content"`
-	GuildID   Snowflake `json:"guild_id"`
-	ChannelID Snowflake `json:"channel_id"`
-	UserID    Snowflake `json:"user_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          int64                `json:"id"`
+	Name        string               `json:"name"`
+	Content     string               `json:"content"`
+	GuildID     Snowflake            `json:"guild_id"`
+	ChannelID   Snowflake            `json:"channel_id"`
+	UserID      Snowflake            `json:"user_id"`
+	CreatedAt   time.Time            `json:"created_at"`
+	Attachments []attachmentResponse `json:"attachments"`
 }
 
 func newNoteResponse(note dbsqlc.Note) noteResponse {
@@ -45,18 +48,32 @@ func (b *Bot) handleNotes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ids := make([]int64, len(notes))
+	for i, note := range notes {
+		ids[i] = note.ID
+	}
+	attachments, err := b.Database.ListNoteAttachments(r.Context(), ids)
+	if err != nil {
+		b.internalError(w, r, "failed to list attachments", err)
+		return
+	}
+	byNote := attachmentsBy(attachments, func(a dbsqlc.Attachment) *int64 { return a.NoteID })
+
 	response := make([]noteResponse, 0, len(notes))
 	var request nameRequest
 	for _, note := range notes {
-		response = append(response, newNoteResponse(note))
+		noteResponse := newNoteResponse(note)
+		noteResponse.Attachments = byNote[note.ID]
+		response = append(response, noteResponse)
 		request.user(note.UserID)
 		request.channel(note.ChannelID)
 		request.guild(note.GuildID)
 		request.mentions(note.Content)
 	}
 	writeJSON(w, http.StatusOK, notesResponse{
-		Notes: response,
-		Names: b.resolveNames(r.Context(), request),
+		Notes:        response,
+		Names:        b.resolveNames(r.Context(), request),
+		DiscordLogin: b.oauth != nil,
 	})
 }
 
@@ -141,6 +158,11 @@ func (b *Bot) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attachments, err := b.Database.ListNoteAttachments(r.Context(), []int64{id})
+	if err != nil {
+		b.internalError(w, r, "failed to list attachments", err)
+		return
+	}
 	deleted, err := b.Database.DeleteNote(r.Context(), id)
 	if err != nil {
 		b.internalError(w, r, "failed to delete note", err)
@@ -150,6 +172,7 @@ func (b *Bot) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "That note doesn't exist anymore")
 		return
 	}
+	b.DeleteAttachmentFiles(attachments)
 	w.WriteHeader(http.StatusNoContent)
 }
 

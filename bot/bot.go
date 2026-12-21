@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/disgoorg/disgo"
@@ -13,6 +14,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/oauth2"
 	"github.com/topi314/tint"
 
 	"github.com/topi314/stupid-bot/internal/db"
@@ -31,11 +33,19 @@ type Bot struct {
 	Commands   []discord.ApplicationCommandCreate
 	server     *http.Server
 	names      *nameCache
+	// attachments downloads and keeps the files of the messages notes and issues are made from.
+	attachments *attachmentStore
+	// oauth logs in with Discord to read the names of your servers, nil when it isn't set up.
+	oauth *oauth2.Client
 }
 
 func New(cfg Config, version string, commit string) (*Bot, error) {
 	if cfg.Bot.Token == "" {
 		return nil, errors.New("bot.token is required")
+	}
+
+	if err := os.MkdirAll(cfg.Storage.Path, 0o755); err != nil {
+		return nil, fmt.Errorf("failed to create storage folder: %w", err)
 	}
 
 	database, err := db.New(cfg.Database)
@@ -53,15 +63,22 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		return nil, fmt.Errorf("failed to create discord client: %w", err)
 	}
 
+	var oauth *oauth2.Client
+	if cfg.OAuth.Enabled() {
+		oauth = oauth2.New(client.ApplicationID, cfg.OAuth.ClientSecret)
+	}
+
 	return &Bot{
-		Config:     cfg,
-		Version:    version,
-		Commit:     commit,
-		Started:    time.Now(),
-		Discord:    client,
-		Database:   database,
-		Translator: translate.New(),
-		names:      newNameCache(),
+		oauth:       oauth,
+		Config:      cfg,
+		Version:     version,
+		Commit:      commit,
+		Started:     time.Now(),
+		Discord:     client,
+		Database:    database,
+		Translator:  translate.New(),
+		names:       newNameCache(),
+		attachments: newAttachmentStore(),
 	}, nil
 }
 

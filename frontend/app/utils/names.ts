@@ -23,10 +23,7 @@ export function guildLabel(names: Names | undefined, id: string): string {
 }
 
 export type TextPart =
-  | { kind: "text"; text: string }
-  | { kind: "emoji"; name: string; url: string }
-  | { kind: "user"; id: string }
-  | { kind: "channel"; id: string };
+  { kind: "text"; text: string } | { kind: "emoji"; name: string; url: string } | { kind: "user"; id: string } | { kind: "channel"; id: string };
 
 // Custom emojis like <:name:id> or <a:name:id>, and user and channel mentions like <@id> or <#id>.
 const tokenPattern = /<(a?):(\w+):(\d+)>|<@!?(\d+)>|<#(\d+)>/g;

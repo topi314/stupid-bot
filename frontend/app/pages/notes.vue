@@ -2,7 +2,10 @@
 import type { Note, NotesResponse } from "~/utils/types";
 
 const { run, pending } = useApiAction();
-const { data, status, error } = useFetch<NotesResponse>("/api/notes", { lazy: true, server: false });
+const { data, status, error } = useFetch<NotesResponse>("/api/notes", {
+  lazy: true,
+  server: false,
+});
 
 const notes = computed<Note[]>({
   get: () => data.value?.notes ?? [],
@@ -14,12 +17,16 @@ const notes = computed<Note[]>({
 });
 const names = computed(() => data.value?.names);
 
-// Filters and sorting. "all" shows everything, "none" the notes without that ID, like the ones made on the website.
-const search = ref("");
-const guild = ref("all");
-const channel = ref("all");
-const user = ref("all");
-const sort = ref<"name" | "newest" | "oldest">("name");
+// Servers the bot couldn't name, which logging in with Discord fixes.
+const unnamedServers = computed(() => new Set(notes.value.map((note) => note.guild_id).filter((id): id is string => !!id && !names.value?.guilds[id])).size);
+
+// Filters and sorting, kept in the URL so filtered pages can be linked to. "all" shows everything, "none" the notes
+// without that ID, like the ones made on the website.
+const search = useQueryRef<string>("q", "");
+const guild = useQueryRef<string>("server", "all");
+const channel = useQueryRef<string>("channel", "all");
+const user = useQueryRef<string>("user", "all");
+const sort = useQueryRef<"name" | "newest" | "oldest">("sort", "name");
 
 const sortItems = [
   { label: "Name", value: "name", icon: "i-lucide-arrow-down-a-z" },
@@ -38,12 +45,17 @@ function distinct(values: (string | null)[]) {
 
 function filterItems(all: string, counts: Map<string, number>, label: (id: string) => string, none: string) {
   const items = [...counts.entries()]
-    .map(([id, count]) => ({ label: `${id === "none" ? none : label(id)} (${count})`, value: id }))
+    .map(([id, count]) => ({
+      label: `${id === "none" ? none : label(id)} (${count})`,
+      value: id,
+    }))
     .sort((a, b) => (a.value === "none" ? 1 : b.value === "none" ? -1 : a.label.localeCompare(b.label)));
   return [{ label: all, value: "all" }, ...items];
 }
 
-const guildItems = computed(() => filterItems("All servers", distinct(notes.value.map((note) => note.guild_id)), (id) => guildLabel(names.value, id), "No server"));
+const guildItems = computed(() =>
+  filterItems("All servers", distinct(notes.value.map((note) => note.guild_id)), (id) => guildLabel(names.value, id), "No server"),
+);
 // The channels follow the server filter, so only the server's channels are offered.
 const channelItems = computed(() =>
   filterItems(
@@ -70,7 +82,10 @@ const filtered = computed(() => {
       matches(guild.value, note.guild_id) &&
       matches(channel.value, note.channel_id) &&
       matches(user.value, note.user_id) &&
-      (!query || note.name.toLowerCase().includes(query) || note.content.toLowerCase().includes(query)),
+      (!query ||
+        note.name.toLowerCase().includes(query) ||
+        note.content.toLowerCase().includes(query) ||
+        (note.attachments ?? []).some((attachment) => attachment.filename.toLowerCase().includes(query))),
   );
   switch (sort.value) {
     case "newest":
@@ -111,7 +126,14 @@ function replace(note: Note) {
 async function saveNote() {
   const body = { name: editorName.value.trim(), content: editorContent.value };
   const note = editing.value
-    ? await run(() => $fetch<Note>(`/api/notes/${editing.value!.id}`, { method: "PATCH", body }), "Note saved")
+    ? await run(
+        () =>
+          $fetch<Note>(`/api/notes/${editing.value!.id}`, {
+            method: "PATCH",
+            body,
+          }),
+        "Note saved",
+      )
     : await run(() => $fetch<Note>("/api/notes", { method: "POST", body }), "Note created");
   if (note) {
     replace(note);
@@ -135,53 +157,83 @@ async function deleteNote() {
 const toast = useToast();
 async function copy(note: Note) {
   await navigator.clipboard.writeText(note.content);
-  toast.add({ title: `Copied ${note.name}`, color: "success", icon: "i-lucide-copy" });
+  toast.add({
+    title: `Copied ${note.name}`,
+    color: "success",
+    icon: "i-lucide-copy",
+  });
 }
 </script>
 
 <template>
   <div>
-    <div class="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-      <div>
-        <h1 class="text-2xl font-semibold">Notes</h1>
-        <p class="text-sm text-muted">Everything saved with <code>/notes create</code> or the Create Note commands. Send one with <code>/note</code>.</p>
-      </div>
-      <UButton icon="i-lucide-plus" label="New note" class="self-start sm:self-auto" @click="openEditor(null)" />
+    <div class="mb-4 flex items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold">Notes</h1>
+      <UButton icon="i-lucide-plus" label="New note" @click="openEditor(null)" />
     </div>
 
     <div class="mb-4 flex flex-wrap items-center gap-2">
-      <UInput v-model="search" icon="i-lucide-search" placeholder="Search notes" class="w-full sm:w-56" />
-      <USelect v-model="guild" :items="guildItems" icon="i-lucide-server" class="w-full sm:w-48" />
-      <USelect v-model="channel" :items="channelItems" icon="i-lucide-hash" class="w-full sm:w-48" />
-      <USelect v-model="user" :items="userItems" icon="i-lucide-user" class="w-full sm:w-44" />
-      <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="w-full sm:w-36" />
+      <UInput v-model="search" icon="i-lucide-search" placeholder="Search notes" class="min-w-48 flex-[2]" />
+      <USelect v-model="guild" :items="guildItems" icon="i-lucide-server" class="min-w-40 flex-1" />
+      <USelect v-model="channel" :items="channelItems" icon="i-lucide-hash" class="min-w-40 flex-1" />
+      <USelect v-model="user" :items="userItems" icon="i-lucide-user" class="min-w-40 flex-1" />
+      <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="min-w-32 flex-1" />
       <UButton v-if="filtering" label="Clear" color="neutral" variant="ghost" icon="i-lucide-x" @click="clearFilters" />
     </div>
+
+    <UAlert
+      v-if="unnamedServers && data?.discord_login"
+      class="mb-4"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-server"
+      :title="`${unnamedServers} ${unnamedServers === 1 ? 'server shows its ID' : 'servers show their ID'}`"
+      description="The bot isn't in your servers, so it can't look up their names. Log in with Discord once to load them."
+      :actions="[
+        {
+          label: 'Update server names',
+          icon: 'i-lucide-refresh-cw',
+          to: '/api/discord/login',
+          external: true,
+        },
+      ]"
+    />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" />
     <div v-else-if="status === 'pending' && !data" class="space-y-3">
       <USkeleton v-for="i in 4" :key="i" class="h-24 w-full" />
     </div>
-    <div v-else-if="!notes.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">
-      No notes yet. Create one here or with <code>/notes create</code>.
-    </div>
+    <div v-else-if="!notes.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">No notes yet.</div>
     <div v-else class="space-y-3">
       <p class="text-sm text-dimmed">{{ filtered.length }} of {{ notes.length }} notes</p>
       <UCard v-for="note in filtered" :key="note.id" variant="subtle">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start">
           <div class="min-w-0 flex-1">
             <span class="font-semibold">{{ note.name }}</span>
-            <p class="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-sm text-muted">
+            <p v-if="note.content" class="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-sm text-muted">
               <DiscordText :text="note.content" :names="names" />
             </p>
+            <AttachmentList :attachments="note.attachments ?? []" />
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
               <span>{{ formatDate(note.created_at) }}</span>
-              <button v-if="note.user_id" type="button" class="flex items-center gap-1 hover:text-default" title="Show this user's notes" @click="user = note.user_id">
+              <button
+                v-if="note.user_id"
+                type="button"
+                class="flex items-center gap-1 hover:text-default"
+                title="Show this user's notes"
+                @click="user = note.user_id"
+              >
                 <UAvatar v-if="userAvatar(names, note.user_id)" :src="userAvatar(names, note.user_id)" size="3xs" />
                 <UIcon v-else name="i-lucide-user" />
                 {{ userLabel(names, note.user_id) }}
               </button>
-              <button v-if="note.guild_id" type="button" class="flex items-center gap-1 hover:text-default" title="Show this server's notes" @click="guild = note.guild_id">
+              <button
+                v-if="note.guild_id"
+                type="button"
+                class="flex items-center gap-1 hover:text-default"
+                title="Show this server's notes"
+                @click="guild = note.guild_id"
+              >
                 <UIcon name="i-lucide-server" />{{ guildLabel(names, note.guild_id) }}
               </button>
               <button

@@ -14,6 +14,17 @@ guild_ids = []
 [server]
 address = ":8080"
 
+# log in with Discord on the website to read the names of your servers, off while either is empty
+[oauth]
+# the application's client secret from the Discord Developer Portal
+client_secret = ""
+# where the website is reachable, <public_url>/api/discord/callback has to be added as a redirect in the Developer Portal
+public_url = ""
+
+# where the attachments of notes and issues are saved
+[storage]
+path = "attachments"
+
 [database]
 host = "localhost" # use "db" with compose.yml
 port = 5432

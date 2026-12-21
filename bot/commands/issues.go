@@ -318,6 +318,8 @@ var createIssueMessageCommand = discord.MessageCommandCreate{
 func (c *commands) issueMessageCommand(data discord.MessageCommandInteractionData, e *handler.CommandEvent) error {
 	message := data.TargetMessage()
 	content := strings.TrimSpace(message.Content)
+	// The form doesn't carry the message's attachments, so keep them until it is sent.
+	c.RememberAttachments(message.ID, message.Attachments)
 
 	title, _, _ := strings.Cut(content, "\n")
 	title = truncate(strings.TrimSpace(title), issues.MaxTitle)
@@ -356,20 +358,36 @@ func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
 		description += "\n\nFrom " + link
 	}
 
+	messageID, err := snowflake.Parse(e.Vars["message_id"])
+	if err != nil {
+		return e.CreateMessage(createError("invalid message ID", err))
+	}
+	// Saving the attachments can take longer than the 3 seconds Discord waits for an answer.
+	if err = e.DeferCreateMessage(true); err != nil {
+		return err
+	}
+
 	issue, err := c.Database.CreateIssue(e.Ctx, dbsqlc.CreateIssueParams{
 		Title:       title,
 		Description: description,
 		CreatedBy:   int64(e.User().ID),
 	})
 	if err != nil {
-		return e.CreateMessage(createError("failed to create issue", err))
+		_, err = e.UpdateInteractionResponse(updateError("failed to create issue", err))
+		return err
 	}
 
-	return e.CreateMessage(discord.MessageCreate{
-		Content: "Issue created!",
-		Embeds:  []discord.Embed{issueEmbed(issue)},
-		Flags:   discord.MessageFlagEphemeral,
+	content := "Issue created!"
+	if attachments := c.TakeAttachments(messageID); len(attachments) > 0 {
+		saved, failed := c.SaveAttachments(e.Ctx, nil, &issue.ID, attachments)
+		content += attachmentSummary(saved, failed)
+	}
+	embeds := []discord.Embed{issueEmbed(issue)}
+	_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
+		Content: &content,
+		Embeds:  &embeds,
 	})
+	return err
 }
 
 func truncate(s string, max int) string {

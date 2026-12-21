@@ -29,29 +29,58 @@ func (c *commands) noteCommand(data discord.SlashCommandInteractionData, e *hand
 		return e.CreateMessage(createError("failed to get note", err))
 	}
 
-	var flags discord.MessageFlags
-	if private {
-		flags = discord.MessageFlagEphemeral
+	// Sending the attachments along can take longer than the 3 seconds Discord waits for an answer.
+	if err = e.DeferCreateMessage(private); err != nil {
+		return err
 	}
 
 	content := note.Content
 	var files []*discord.File
 	if len(content) > 2000 {
 		content = "Note is too long to display, here is the content as a file."
-		files = []*discord.File{
-			{
-				Name:   "note.txt",
-				Reader: bytes.NewReader([]byte(note.Content)),
-			},
-		}
+		files = append(files, &discord.File{
+			Name:   "note.txt",
+			Reader: bytes.NewReader([]byte(note.Content)),
+		})
 	}
 
-	return e.CreateMessage(discord.MessageCreate{
-		Content: content,
+	attachments, err := c.Database.ListNoteAttachments(e.Ctx, []int64{note.ID})
+	if err != nil {
+		_, err = e.UpdateInteractionResponse(updateError("failed to get the note's attachments", err))
+		return err
+	}
+	var size int64
+	var left []string
+	for _, attachment := range attachments {
+		// Discord takes at most 10 files and 10 MB per message from a bot.
+		if len(files) >= 10 || size+attachment.Size > maxUploadSize {
+			left = append(left, attachment.Filename)
+			continue
+		}
+		file, err := c.OpenAttachment(attachment.ID)
+		if err != nil {
+			left = append(left, attachment.Filename)
+			continue
+		}
+		defer func() {
+			_ = file.Close()
+		}()
+		size += attachment.Size
+		files = append(files, &discord.File{Name: attachment.Filename, Reader: file})
+	}
+	if len(left) > 0 {
+		content += fmt.Sprintf("\n-# %d more attachments are too big for Discord, see the website: %s", len(left), strings.Join(left, ", "))
+	}
+
+	_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
+		Content: &content,
 		Files:   files,
-		Flags:   flags,
 	})
+	return err
 }
+
+// maxUploadSize is how much a bot can upload with one message.
+const maxUploadSize = 10 << 20
 
 func (c *commands) noteAutocomplete(e *handler.AutocompleteEvent) error {
 	names, err := c.Database.SearchNoteNames(e.Ctx, e.Data.String("name"))
@@ -100,27 +129,64 @@ func (c *commands) noteCreateUserModal(e *handler.ModalEvent) error {
 }
 
 func (c *commands) noteMessageCommand(data discord.MessageCommandInteractionData, e *handler.CommandEvent) error {
+	message := data.TargetMessage()
+	// The form doesn't carry the message's attachments, so keep them until it is sent.
+	c.RememberAttachments(message.ID, message.Attachments)
+
 	return e.Modal(discord.ModalCreate{
-		CustomID: fmt.Sprintf("/notes/create/message/%s", data.TargetID()),
+		CustomID: fmt.Sprintf("/notes/create/message/%s", message.ID),
 		Title:    "Create Note",
 		Components: []discord.LayoutComponent{
 			discord.NewLabel("Name", discord.NewShortTextInput("name")),
-			discord.NewLabel("Content", discord.NewParagraphTextInput("content").WithValue(data.TargetMessage().Content)),
+			// A message of only attachments needs no text.
+			discord.NewLabel("Content", discord.NewParagraphTextInput("content").
+				WithValue(message.Content).
+				WithRequired(len(message.Attachments) == 0)),
 		},
 	})
 }
 
 func (c *commands) noteCreateMessageModal(e *handler.ModalEvent) error {
-	if _, err := c.Database.CreateNote(e.Ctx, dbsqlc.CreateNoteParams{
+	messageID, err := snowflake.Parse(e.Vars["message_id"])
+	if err != nil {
+		return e.CreateMessage(createError("invalid message ID", err))
+	}
+
+	// Saving the attachments can take longer than the 3 seconds Discord waits for an answer.
+	if err = e.DeferCreateMessage(true); err != nil {
+		return err
+	}
+
+	note, err := c.Database.CreateNote(e.Ctx, dbsqlc.CreateNoteParams{
 		Name:      e.Data.Text("name"),
 		Content:   e.Data.Text("content"),
 		GuildID:   guildID(e.GuildID()),
 		ChannelID: int64(e.Channel().ID()),
-	}); err != nil {
-		return e.CreateMessage(createError("failed to create note", err))
+	})
+	if err != nil {
+		_, err = e.UpdateInteractionResponse(updateError("failed to create note", err))
+		return err
 	}
 
-	return e.CreateMessage(createMsg("Note created from message!"))
+	content := "Note created from message!"
+	if attachments := c.TakeAttachments(messageID); len(attachments) > 0 {
+		saved, failed := c.SaveAttachments(e.Ctx, &note.ID, nil, attachments)
+		content += attachmentSummary(saved, failed)
+	}
+	_, err = e.UpdateInteractionResponse(updateMsg(content))
+	return err
+}
+
+// attachmentSummary says how saving a message's attachments went.
+func attachmentSummary(saved int, failed []string) string {
+	summary := fmt.Sprintf(" Saved %d attachments.", saved)
+	if saved == 1 {
+		summary = " Saved 1 attachment."
+	}
+	if len(failed) > 0 {
+		summary += fmt.Sprintf(" Couldn't save %s.", strings.Join(failed, ", "))
+	}
+	return summary
 }
 
 func (c *commands) notesUserCommand(data discord.UserCommandInteractionData, e *handler.CommandEvent) error {
@@ -156,9 +222,22 @@ func (c *commands) noteCreateCommand(data discord.SlashCommandInteractionData, e
 }
 
 func (c *commands) noteDeleteCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	if err := c.Database.DeleteNoteByName(e.Ctx, data.String("name")); err != nil {
+	note, err := c.Database.GetNoteByName(e.Ctx, data.String("name"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e.CreateMessage(createMsg("note not found"))
+	}
+	if err != nil {
+		return e.CreateMessage(createError("failed to get note", err))
+	}
+
+	attachments, err := c.Database.ListNoteAttachments(e.Ctx, []int64{note.ID})
+	if err != nil {
+		return e.CreateMessage(createError("failed to get the note's attachments", err))
+	}
+	if _, err = c.Database.DeleteNote(e.Ctx, note.ID); err != nil {
 		return e.CreateMessage(createError("failed to delete note", err))
 	}
+	c.DeleteAttachmentFiles(attachments)
 
 	return e.CreateMessage(createMsg("Note deleted!"))
 }

@@ -28,6 +28,15 @@ type botInfo struct {
 	Commit       string    `json:"commit"`
 	GoVersion    string    `json:"go_version"`
 	StartedAt    time.Time `json:"started_at"`
+	// DiscordLogin is whether the website can log in with Discord to read server names.
+	DiscordLogin bool `json:"discord_login"`
+}
+
+type openIssueResponse struct {
+	ID        int64     `json:"id"`
+	Title     string    `json:"title"`
+	Status    string    `json:"status"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type counterResponse struct {
@@ -42,6 +51,8 @@ type overviewResponse struct {
 	Clicks      int64             `json:"clicks"`
 	Issues      map[string]int64  `json:"issues"`
 	TopCounters []counterResponse `json:"top_counters"`
+	// OpenIssues are the issues still to do, in progress first.
+	OpenIssues []openIssueResponse `json:"open_issues"`
 }
 
 func (b *Bot) handleOverview(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +88,20 @@ func (b *Bot) handleOverview(w http.ResponseWriter, r *http.Request) {
 		issuesByStatus[count.Status] = count.Count
 	}
 
+	// ListIssues sorts the issues in progress first, then the open ones, then the closed ones, newest first.
+	allIssues, err := b.Database.ListIssues(ctx, nil)
+	if err != nil {
+		b.internalError(w, r, "failed to list issues", err)
+		return
+	}
+	openIssues := make([]openIssueResponse, 0, 10)
+	for _, issue := range allIssues {
+		if issue.Status == issues.StatusClosed || len(openIssues) == 10 {
+			break
+		}
+		openIssues = append(openIssues, openIssueResponse{ID: issue.ID, Title: issue.Title, Status: issue.Status, UpdatedAt: issue.UpdatedAt.Time})
+	}
+
 	topCounters := make([]counterResponse, 0, len(top))
 	for _, counter := range top {
 		topCounters = append(topCounters, counterResponse{ID: counter.ID, Count: counter.Count})
@@ -89,17 +114,19 @@ func (b *Bot) handleOverview(w http.ResponseWriter, r *http.Request) {
 		Clicks:      stats.Clicks,
 		Issues:      issuesByStatus,
 		TopCounters: topCounters,
+		OpenIssues:  openIssues,
 	})
 }
 
 func (b *Bot) botInfo(ctx context.Context) botInfo {
 	info := botInfo{
-		ID:        Snowflake(b.Discord.ApplicationID),
-		Commands:  len(b.Commands),
-		Version:   b.Version,
-		Commit:    b.Commit,
-		GoVersion: version.GoVersion,
-		StartedAt: b.Started,
+		ID:           Snowflake(b.Discord.ApplicationID),
+		Commands:     len(b.Commands),
+		Version:      b.Version,
+		Commit:       b.Commit,
+		GoVersion:    version.GoVersion,
+		StartedAt:    b.Started,
+		DiscordLogin: b.oauth != nil,
 	}
 	if self, ok := b.Discord.Caches.SelfUser(); ok {
 		info.ID = Snowflake(self.ID)
