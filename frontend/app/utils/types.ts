@@ -103,6 +103,8 @@ export interface Comment {
   id: number;
   content: string;
   author_id: string | null;
+  author_name: string;
+  via_share: boolean;
   created_at: string;
   attachments: Attachment[] | null;
 }

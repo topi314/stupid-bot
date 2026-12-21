@@ -2,6 +2,7 @@ package bot
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -13,9 +14,13 @@ import (
 )
 
 type commentResponse struct {
-	ID          int64                `json:"id"`
-	Content     string               `json:"content"`
-	AuthorID    Snowflake            `json:"author_id"`
+	ID       int64     `json:"id"`
+	Content  string    `json:"content"`
+	AuthorID Snowflake `json:"author_id"`
+	// AuthorName is the name someone gave when commenting through a share link.
+	AuthorName string `json:"author_name"`
+	// ViaShare is whether the comment came through a share link, from someone without a login.
+	ViaShare    bool                 `json:"via_share"`
 	CreatedAt   time.Time            `json:"created_at"`
 	Attachments []attachmentResponse `json:"attachments"`
 }
@@ -27,10 +32,12 @@ type commentsResponse struct {
 
 func newCommentResponse(comment dbsqlc.IssueComment) commentResponse {
 	return commentResponse{
-		ID:        comment.ID,
-		Content:   comment.Content,
-		AuthorID:  Snowflake(comment.AuthorID),
-		CreatedAt: comment.CreatedAt.Time,
+		ID:         comment.ID,
+		Content:    comment.Content,
+		AuthorID:   Snowflake(comment.AuthorID),
+		AuthorName: comment.AuthorName,
+		ViaShare:   comment.ViaShare,
+		CreatedAt:  comment.CreatedAt.Time,
 	}
 }
 
@@ -84,21 +91,47 @@ func (b *Bot) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid issue ID")
 		return
 	}
+	b.createComment(w, r, dbsqlc.CreateCommentParams{IssueID: id})
+}
+
+// maxAuthorName caps the name someone gives when commenting through a share link.
+const maxAuthorName = 50
+
+// handleCreateSharedComment adds a comment through a share link, from someone without a login. They can give a name.
+func (b *Bot) handleCreateSharedComment(w http.ResponseWriter, r *http.Request) {
+	issue, ok := b.sharedIssue(w, r)
+	if !ok {
+		return
+	}
+	b.createComment(w, r, dbsqlc.CreateCommentParams{IssueID: issue.ID, ViaShare: true})
+}
+
+// createComment reads a comment from a multipart form with "content", "name" (through share links) and "files", and
+// adds it to the issue in params.
+func (b *Bot) createComment(w http.ResponseWriter, r *http.Request, params dbsqlc.CreateCommentParams) {
 	files, ok := readUpload(w, r)
 	if !ok {
 		return
 	}
-	content := strings.TrimSpace(r.FormValue("content"))
-	if content == "" && len(files) == 0 {
+	params.Content = strings.TrimSpace(r.FormValue("content"))
+	if params.Content == "" && len(files) == 0 {
 		writeError(w, http.StatusBadRequest, "A comment needs some text or a file")
 		return
 	}
-	if len(content) > issues.MaxDescription {
+	if len(params.Content) > issues.MaxDescription {
 		writeError(w, http.StatusBadRequest, "The comment is too long")
 		return
 	}
+	if params.ViaShare {
+		params.AuthorName = strings.TrimSpace(r.FormValue("name"))
+		if len(params.AuthorName) > maxAuthorName {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("The name can be at most %d characters long", maxAuthorName))
+			return
+		}
+	}
+	id := params.IssueID
 
-	comment, err := b.Database.CreateComment(r.Context(), dbsqlc.CreateCommentParams{IssueID: id, Content: content})
+	comment, err := b.Database.CreateComment(r.Context(), params)
 	if err != nil {
 		if isForeignKeyViolation(err) {
 			writeError(w, http.StatusNotFound, "That issue doesn't exist anymore")

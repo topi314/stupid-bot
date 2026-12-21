@@ -13,11 +13,13 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
   [{ label: "Log out", icon: "i-lucide-log-out", onSelect: () => logout() }],
 ]);
 
-const links: NavigationMenuItem[] = [
+// An issue's own page belongs to the Issues link, which the router doesn't see as its parent.
+const route = useRoute();
+const links = computed<NavigationMenuItem[]>(() => [
   { label: "Overview", to: "/", icon: "i-lucide-layout-dashboard", exact: true },
-  { label: "Issues", to: "/issues", icon: "i-lucide-circle-dot" },
+  { label: "Issues", to: "/issues", icon: "i-lucide-circle-dot", active: route.path.startsWith("/issues") },
   { label: "Notes", to: "/notes", icon: "i-lucide-notebook-pen" },
-];
+]);
 </script>
 
 <template>

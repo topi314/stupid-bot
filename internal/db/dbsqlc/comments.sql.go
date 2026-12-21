@@ -42,19 +42,27 @@ func (q *Queries) CountComments(ctx context.Context, issueIds []int64) ([]CountC
 }
 
 const createComment = `-- name: CreateComment :one
-INSERT INTO issue_comments (issue_id, content, author_id)
-VALUES ($1, $2, $3)
-RETURNING id, issue_id, content, author_id, created_at
+INSERT INTO issue_comments (issue_id, content, author_id, author_name, via_share)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, issue_id, content, author_id, created_at, author_name, via_share
 `
 
 type CreateCommentParams struct {
-	IssueID  int64
-	Content  string
-	AuthorID int64
+	IssueID    int64
+	Content    string
+	AuthorID   int64
+	AuthorName string
+	ViaShare   bool
 }
 
 func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (IssueComment, error) {
-	row := q.db.QueryRow(ctx, createComment, arg.IssueID, arg.Content, arg.AuthorID)
+	row := q.db.QueryRow(ctx, createComment,
+		arg.IssueID,
+		arg.Content,
+		arg.AuthorID,
+		arg.AuthorName,
+		arg.ViaShare,
+	)
 	var i IssueComment
 	err := row.Scan(
 		&i.ID,
@@ -62,6 +70,8 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (I
 		&i.Content,
 		&i.AuthorID,
 		&i.CreatedAt,
+		&i.AuthorName,
+		&i.ViaShare,
 	)
 	return i, err
 }
@@ -87,7 +97,7 @@ func (q *Queries) DeleteComment(ctx context.Context, arg DeleteCommentParams) (i
 }
 
 const getComment = `-- name: GetComment :one
-SELECT id, issue_id, content, author_id, created_at
+SELECT id, issue_id, content, author_id, created_at, author_name, via_share
 FROM issue_comments
 WHERE id = $1
 `
@@ -101,12 +111,14 @@ func (q *Queries) GetComment(ctx context.Context, id int64) (IssueComment, error
 		&i.Content,
 		&i.AuthorID,
 		&i.CreatedAt,
+		&i.AuthorName,
+		&i.ViaShare,
 	)
 	return i, err
 }
 
 const listComments = `-- name: ListComments :many
-SELECT id, issue_id, content, author_id, created_at
+SELECT id, issue_id, content, author_id, created_at, author_name, via_share
 FROM issue_comments
 WHERE issue_id = $1
 ORDER BY id
@@ -127,6 +139,8 @@ func (q *Queries) ListComments(ctx context.Context, issueID int64) ([]IssueComme
 			&i.Content,
 			&i.AuthorID,
 			&i.CreatedAt,
+			&i.AuthorName,
+			&i.ViaShare,
 		); err != nil {
 			return nil, err
 		}

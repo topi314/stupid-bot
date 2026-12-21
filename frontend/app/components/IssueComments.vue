@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import type { Comment, CommentsResponse, Names } from "~/utils/types";
 
-// IssueComments shows an issue's comments and lets you add some. readonly is for shared issues, which pass their
-// comments in and get no form.
+// IssueComments shows an issue's comments and lets you add some. A shared issue passes its comments in and its
+// shareCode: anyone with the link can comment then, with a name if they like, but not delete comments.
 const props = withDefaults(
   defineProps<{
     issueId: number;
-    readonly?: boolean;
+    shareCode?: string;
     comments?: Comment[];
     names?: Names;
     attachmentBase?: string;
   }>(),
-  { readonly: false, comments: undefined, names: undefined, attachmentBase: "/api/attachments" },
+  { shareCode: undefined, comments: undefined, names: undefined, attachmentBase: "/api/attachments" },
 );
 const emit = defineEmits<{ count: [count: number] }>();
 
@@ -22,10 +22,15 @@ const { data, status, error } = useFetch<CommentsResponse>(() => `/api/issues/${
   immediate: !props.comments,
 });
 
-const list = computed<Comment[]>(() => props.comments ?? data.value?.comments ?? []);
+// Comments added through a share link, whose comments came with the page.
+const added = ref<Comment[]>([]);
+const list = computed<Comment[]>(() => [...(props.comments ?? data.value?.comments ?? []), ...added.value]);
+const shared = computed(() => !!props.shareCode);
 const names = computed(() => props.names ?? data.value?.names);
 
 const text = ref("");
+// The name someone without a login gives, remembered for their next comment.
+const name = useCookie<string>("comment_name", { default: () => "", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
 const files = ref<File[]>([]);
 const picker = ref<HTMLInputElement>();
 function pick() {
@@ -38,17 +43,34 @@ const canSend = computed(() => text.value.trim() !== "" || files.value.length > 
 async function addComment() {
   const form = new FormData();
   form.append("content", text.value);
+  if (shared.value) {
+    form.append("name", name.value.trim());
+  }
   for (const file of files.value) {
     form.append("files", file);
   }
-  const comment = await run(() => $fetch<Comment>(`/api/issues/${props.issueId}/comments`, { method: "POST", body: form }));
-  if (comment && data.value) {
+  const url = shared.value ? `/api/shared/issues/${props.shareCode}/comments` : `/api/issues/${props.issueId}/comments`;
+  const comment = await run(() => $fetch<Comment>(url, { method: "POST", body: form }));
+  if (!comment) {
+    return;
+  }
+  if (shared.value || !data.value) {
+    added.value = [...added.value, comment];
+  } else {
     // useFetch data only updates the page when it is replaced as a whole.
     data.value = { ...data.value, comments: [...data.value.comments, comment] };
-    text.value = "";
-    files.value = [];
-    emit("count", data.value.comments.length);
   }
+  text.value = "";
+  files.value = [];
+  emit("count", list.value.length);
+}
+
+// author is who wrote a comment: someone through a share link, a Discord user, or you on the website.
+function author(comment: Comment): string {
+  if (comment.via_share) {
+    return comment.author_name || "Someone";
+  }
+  return comment.author_id ? userLabel(names.value, comment.author_id) : "Website";
 }
 
 const deleting = ref<Comment | null>(null);
@@ -76,16 +98,17 @@ async function deleteComment() {
       <li v-for="comment in list" :key="comment.id" class="flex gap-3">
         <UAvatar
           :src="comment.author_id ? userAvatar(names, comment.author_id) : undefined"
-          :icon="comment.author_id ? 'i-lucide-user' : 'i-lucide-globe'"
+          :icon="comment.via_share ? 'i-lucide-link' : comment.author_id ? 'i-lucide-user' : 'i-lucide-globe'"
           size="sm"
           class="mt-0.5 shrink-0"
         />
         <div class="min-w-0 flex-1 rounded-md border border-default bg-default/40 px-3 py-2">
           <div class="mb-1 flex items-center gap-2 text-xs text-dimmed">
-            <span class="font-medium text-muted">{{ comment.author_id ? userLabel(names, comment.author_id) : "Website" }}</span>
+            <span class="font-medium text-muted">{{ author(comment) }}</span>
+            <UBadge v-if="comment.via_share" label="via share link" color="info" variant="subtle" size="sm" />
             <span>{{ formatDate(comment.created_at) }}</span>
             <UButton
-              v-if="!readonly"
+              v-if="!shared"
               size="xs"
               color="neutral"
               variant="ghost"
@@ -101,7 +124,8 @@ async function deleteComment() {
       </li>
     </ul>
 
-    <div v-if="!readonly" class="space-y-2">
+    <div class="space-y-2">
+      <UInput v-if="shared" v-model="name" placeholder="Your name (optional)" :maxlength="50" icon="i-lucide-user" class="w-full sm:w-72" />
       <UTextarea v-model="text" placeholder="Add a comment, Discord markdown works" :rows="2" autoresize :maxlength="4000" class="w-full" />
       <div class="flex flex-wrap items-start gap-2">
         <input ref="picker" type="file" multiple class="hidden" @change="pick" />

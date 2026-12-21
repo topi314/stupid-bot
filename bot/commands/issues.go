@@ -115,7 +115,8 @@ func issueReply(data discord.SlashCommandInteractionData, content string) discor
 	}
 }
 
-func issueEmbed(issue dbsqlc.Issue) discord.Embed {
+// issueEmbed shows an issue, its title linking to its page on the website when that is set up.
+func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
 	description := issue.Description
 	if description == "" {
 		description = "*No description*"
@@ -132,7 +133,12 @@ func issueEmbed(issue dbsqlc.Issue) discord.Embed {
 		fields = append(fields, discord.EmbedField{Name: "Closed", Value: discord.FormattedTimestampMention(issue.ClosedAt.Time.Unix(), discord.TimestampStyleRelative), Inline: boolPtr(true)})
 	}
 
+	var url string
+	if base := strings.TrimSuffix(c.Config.OAuth.PublicURL, "/"); base != "" {
+		url = fmt.Sprintf("%s/issues/%d", base, issue.ID)
+	}
 	return discord.Embed{
+		URL:         url,
 		Title:       fmt.Sprintf("#%d %s", issue.ID, issue.Title),
 		Description: description,
 		Fields:      fields,
@@ -165,7 +171,7 @@ func (c *commands) issueCreateCommand(data discord.SlashCommandInteractionData, 
 
 	return e.CreateMessage(discord.MessageCreate{
 		Content: "Issue created!",
-		Embeds:  []discord.Embed{issueEmbed(issue)},
+		Embeds:  []discord.Embed{c.issueEmbed(issue)},
 		Flags:   issueFlags(data),
 	})
 }
@@ -211,7 +217,7 @@ func (c *commands) issueShowCommand(data discord.SlashCommandInteractionData, e 
 	}
 
 	return e.CreateMessage(discord.MessageCreate{
-		Embeds: []discord.Embed{issueEmbed(issue)},
+		Embeds: []discord.Embed{c.issueEmbed(issue)},
 		Flags:  issueFlags(data),
 	})
 }
@@ -243,7 +249,7 @@ func (c *commands) setIssueStatus(data discord.SlashCommandInteractionData, e *h
 
 	return e.CreateMessage(discord.MessageCreate{
 		Content: content,
-		Embeds:  []discord.Embed{issueEmbed(issue)},
+		Embeds:  []discord.Embed{c.issueEmbed(issue)},
 		Flags:   issueFlags(data),
 	})
 }
@@ -385,7 +391,7 @@ func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
 		saved, failed := c.SaveAttachments(e.Ctx, bot.IssueOwner(issue.ID), attachments)
 		content += attachmentSummary(saved, failed)
 	}
-	embeds := []discord.Embed{issueEmbed(issue)}
+	embeds := []discord.Embed{c.issueEmbed(issue)}
 	_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
 		Content: &content,
 		Embeds:  &embeds,

@@ -54,11 +54,13 @@ type Issue struct {
 }
 
 type IssueComment struct {
-	ID        int64
-	IssueID   int64
-	Content   string
-	AuthorID  int64
-	CreatedAt pgtype.Timestamptz
+	ID         int64
+	IssueID    int64
+	Content    string
+	AuthorID   int64
+	CreatedAt  pgtype.Timestamptz
+	AuthorName string
+	ViaShare   bool
 }
 
 type Note struct {

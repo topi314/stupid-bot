@@ -48,7 +48,7 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
         <DiscordText v-if="issue.description" :text="issue.description" :names="names" class="text-sm" />
         <p v-else class="text-sm text-dimmed">No description.</p>
         <AttachmentList :attachments="issue.attachments ?? []" :base="attachmentBase" />
-        <IssueComments :issue-id="issue.id" readonly :comments="data!.comments" :names="names" :attachment-base="attachmentBase" />
+        <IssueComments :issue-id="issue.id" :share-code="code" :comments="data!.comments" :names="names" :attachment-base="attachmentBase" />
       </div>
     </UCard>
   </div>

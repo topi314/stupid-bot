@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -64,20 +65,52 @@ func (b *Bot) handleIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	response, names, err := b.issueResponses(r.Context(), list)
+	if err != nil {
+		b.internalError(w, r, "failed to list issues", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, issuesResponse{Issues: response, Names: names})
+}
+
+type issueDetailResponse struct {
+	Issue issueResponse `json:"issue"`
+	Names names         `json:"names"`
+}
+
+// handleIssue is one issue, for its own page.
+func (b *Bot) handleIssue(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathInt(r, "issue")
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid issue ID")
+		return
+	}
+	issue, ok := b.getIssue(w, r, id)
+	if !ok {
+		return
+	}
+	response, names, err := b.issueResponses(r.Context(), []dbsqlc.Issue{issue})
+	if err != nil {
+		b.internalError(w, r, "failed to get issue", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, issueDetailResponse{Issue: response[0], Names: names})
+}
+
+// issueResponses adds the attachments and comment counts to issues, and looks up the names they mention.
+func (b *Bot) issueResponses(ctx context.Context, list []dbsqlc.Issue) ([]issueResponse, names, error) {
 	ids := make([]int64, len(list))
 	for i, issue := range list {
 		ids[i] = issue.ID
 	}
-	attachments, err := b.Database.ListIssueAttachments(r.Context(), ids)
+	attachments, err := b.Database.ListIssueAttachments(ctx, ids)
 	if err != nil {
-		b.internalError(w, r, "failed to list attachments", err)
-		return
+		return nil, names{}, err
 	}
 	byIssue := attachmentsBy(attachments, func(a dbsqlc.Attachment) *int64 { return a.IssueID })
-	commentCounts, err := b.Database.CountComments(r.Context(), ids)
+	commentCounts, err := b.Database.CountComments(ctx, ids)
 	if err != nil {
-		b.internalError(w, r, "failed to count comments", err)
-		return
+		return nil, names{}, err
 	}
 	comments := map[int64]int64{}
 	for _, count := range commentCounts {
@@ -95,10 +128,7 @@ func (b *Bot) handleIssues(w http.ResponseWriter, r *http.Request) {
 		request.mentions(issue.Title)
 		request.mentions(issue.Description)
 	}
-	writeJSON(w, http.StatusOK, issuesResponse{
-		Issues: response,
-		Names:  b.resolveNames(r.Context(), request),
-	})
+	return response, b.resolveNames(ctx, request), nil
 }
 
 type issueRequest struct {

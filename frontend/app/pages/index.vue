@@ -110,10 +110,7 @@ const stats = computed(() => {
           <p v-if="!overview.open_issues.length" class="text-muted">Nothing to do.</p>
           <ul v-else class="-my-1">
             <li v-for="issue in overview.open_issues" :key="issue.id">
-              <NuxtLink
-                :to="{ path: '/issues', query: { issue: String(issue.id) } }"
-                class="-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition hover:bg-elevated"
-              >
+              <NuxtLink :to="`/issues/${issue.id}`" class="-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 transition hover:bg-elevated">
                 <UIcon :name="issueStatus(issue.status).icon" class="size-4 shrink-0" :class="issueStatus(issue.status).iconClass" />
                 <span class="text-sm text-dimmed tabular-nums">#{{ issue.id }}</span>
                 <span class="min-w-0 flex-1 truncate"><DiscordText :text="issue.title" inline /></span>

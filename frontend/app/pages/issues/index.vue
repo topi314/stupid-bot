@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import type { DropdownMenuItem } from "@nuxt/ui";
-import type { Attachment, Issue, IssuesResponse, IssueStatus } from "~/utils/types";
+import type { Issue, IssuesResponse, IssueStatus } from "~/utils/types";
 
-const { run, pending } = useApiAction();
-const toast = useToast();
 const { data, status, error } = useFetch<IssuesResponse>("/api/issues", { lazy: true, server: false });
 
 const issues = computed<Issue[]>({
@@ -92,18 +89,8 @@ function preview(issue: Issue): string {
 // The editor creates an issue when editing is null, and edits that issue otherwise.
 const editorOpen = ref(false);
 const editing = ref<Issue | null>(null);
-const editorTitle = ref("");
-const editorDescription = ref("");
-const editorStatus = ref<IssueStatus>("open");
-const editorFiles = ref<File[]>([]);
-const valid = computed(() => editorTitle.value.trim().length > 0 && editorTitle.value.trim().length <= 200 && editorDescription.value.length <= 4000);
-
 function openEditor(issue: Issue | null) {
   editing.value = issue;
-  editorTitle.value = issue?.title ?? "";
-  editorDescription.value = issue?.description ?? "";
-  editorStatus.value = issue?.status ?? "open";
-  editorFiles.value = [];
   editorOpen.value = true;
 }
 
@@ -112,89 +99,16 @@ function replace(issue: Issue) {
   issues.value = index === -1 ? [issue, ...issues.value] : issues.value.map((existing) => (existing.id === issue.id ? { ...existing, ...issue } : existing));
 }
 
-async function saveIssue() {
-  const body = { title: editorTitle.value.trim(), description: editorDescription.value, status: editorStatus.value };
-  const issue = editing.value
-    ? await run(() => $fetch<Issue>(`/api/issues/${editing.value!.id}`, { method: "PATCH", body }), "Issue saved")
-    : await run(() => $fetch<Issue>("/api/issues", { method: "POST", body }));
-  if (!issue) {
-    return;
-  }
-  if (editorFiles.value.length) {
-    const form = new FormData();
-    for (const file of editorFiles.value) {
-      form.append("files", file);
-    }
-    const uploaded = await run(() => $fetch<Attachment[]>(`/api/issues/${issue.id}/attachments`, { method: "POST", body: form }));
-    issue.attachments = [...(issue.attachments ?? []), ...(uploaded ?? [])];
-  }
-  if (!editing.value) {
-    toast.add({ title: "Issue created", color: "success", icon: "i-lucide-check" });
-  }
-  replace(issue);
-  editorOpen.value = false;
-}
-
-async function setStatus(issue: Issue, value: IssueStatus) {
-  const updated = await run(() =>
-    $fetch<Issue>(`/api/issues/${issue.id}`, { method: "PATCH", body: { title: issue.title, description: issue.description, status: value } }),
-  );
-  if (updated) {
-    replace(updated);
-  }
-}
-
-function shareURL(issue: Issue): string {
-  return `${window.location.origin}/shared/issues/${issue.share_code}`;
-}
-
-async function copyShareLink(issue: Issue) {
-  await navigator.clipboard.writeText(shareURL(issue));
-  toast.add({ title: "Share link copied", description: "Anyone with it can see this issue, its comments and files.", color: "success", icon: "i-lucide-link" });
-}
-
-async function share(issue: Issue) {
-  const updated = await run(() => $fetch<Issue>(`/api/issues/${issue.id}/share`, { method: "PUT" }));
-  if (updated) {
-    replace(updated);
-    await copyShareLink(updated);
-  }
-}
-
-async function unshare(issue: Issue) {
-  const updated = await run(() => $fetch<Issue>(`/api/issues/${issue.id}/share`, { method: "DELETE" }), "The share link doesn't work anymore");
-  if (updated) {
-    replace(updated);
-  }
-}
-
-function menuItems(issue: Issue): DropdownMenuItem[][] {
-  const shareItems: DropdownMenuItem[] = issue.share_code
-    ? [
-        { label: "Copy share link", icon: "i-lucide-link", onSelect: () => copyShareLink(issue) },
-        { label: "Stop sharing", icon: "i-lucide-link-2-off", onSelect: () => unshare(issue) },
-      ]
-    : [{ label: "Share with a link", icon: "i-lucide-link", onSelect: () => share(issue) }];
-  return [
-    issueStatuses
-      .filter((s) => s.value !== issue.status)
-      .map((s) => ({ label: `Mark ${s.label.toLowerCase()}`, icon: s.icon, onSelect: () => setStatus(issue, s.value) })),
-    shareItems,
-    [
-      { label: "Edit", icon: "i-lucide-pencil", onSelect: () => openEditor(issue) },
-      { label: "Delete", icon: "i-lucide-trash-2", color: "error", onSelect: () => (deleting.value = issue) },
-    ],
-  ];
-}
-
 const deleting = ref<Issue | null>(null);
-async function deleteIssue() {
+const { pending, setStatus, deleteIssue, menuItems } = useIssueActions({
+  updated: replace,
+  edit: (issue) => openEditor(issue),
+  remove: (issue) => (deleting.value = issue),
+});
+
+async function confirmDelete() {
   const issue = deleting.value;
-  if (!issue) {
-    return;
-  }
-  const done = await run(() => $fetch(`/api/issues/${issue.id}`, { method: "DELETE" }).then(() => true), "Issue deleted");
-  if (done) {
+  if (issue && (await deleteIssue(issue))) {
     issues.value = issues.value.filter((existing) => existing.id !== issue.id);
     deleting.value = null;
   }
@@ -258,26 +172,23 @@ async function deleteIssue() {
           </div>
           <div class="flex shrink-0 items-center gap-1" @click.stop>
             <UButton
-              v-if="issue.status !== 'closed'"
               size="sm"
               color="neutral"
               variant="ghost"
-              icon="i-lucide-circle-check"
-              label="Close"
+              :icon="nextStep(issue).icon"
+              :label="nextStep(issue).label"
               :disabled="pending"
               class="max-sm:hidden"
-              @click="setStatus(issue, 'closed')"
+              @click="setStatus(issue, nextStep(issue).status)"
             />
             <UButton
-              v-else
               size="sm"
               color="neutral"
               variant="ghost"
-              icon="i-lucide-rotate-ccw"
-              label="Reopen"
-              :disabled="pending"
-              class="max-sm:hidden"
-              @click="setStatus(issue, 'open')"
+              icon="i-lucide-maximize-2"
+              :to="`/issues/${issue.id}`"
+              aria-label="Open its page"
+              title="Open its page"
             />
             <UDropdownMenu :items="menuItems(issue)">
               <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="More" />
@@ -296,30 +207,7 @@ async function deleteIssue() {
       <p v-if="!filtered.length" class="text-muted">No issues match that.</p>
     </div>
 
-    <UModal v-model:open="editorOpen" :title="editing ? `Edit #${editing.id}` : 'New issue'">
-      <template #body>
-        <div class="space-y-4">
-          <UFormField label="Title" :hint="`${editorTitle.length}/200`">
-            <UInput v-model="editorTitle" class="w-full" :maxlength="200" autofocus />
-          </UFormField>
-          <UFormField label="Description" :hint="`${editorDescription.length}/4000`" description="Discord markdown works.">
-            <UTextarea v-model="editorDescription" class="w-full" :rows="6" autoresize :maxlength="4000" />
-          </UFormField>
-          <UFormField v-if="editing" label="Status">
-            <USelect v-model="editorStatus" :items="issueStatuses.map((s) => ({ label: s.label, value: s.value }))" class="w-full" />
-          </UFormField>
-          <UFormField :label="editing ? 'Add files' : 'Files'" description="Up to 10 files, 100 MB each.">
-            <UFileUpload v-model="editorFiles" multiple layout="list" label="Drop files here or click to pick" class="w-full" />
-          </UFormField>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton label="Cancel" color="neutral" variant="ghost" @click="editorOpen = false" />
-          <UButton :label="editing ? 'Save' : 'Create'" :loading="pending" :disabled="!valid" @click="saveIssue" />
-        </div>
-      </template>
-    </UModal>
+    <IssueEditor v-model:open="editorOpen" :issue="editing" @saved="replace" />
 
     <UModal
       :open="!!deleting"
@@ -330,7 +218,7 @@ async function deleteIssue() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton label="Cancel" color="neutral" variant="ghost" @click="deleting = null" />
-          <UButton label="Delete" color="error" :loading="pending" @click="deleteIssue" />
+          <UButton label="Delete" color="error" :loading="pending" @click="confirmDelete" />
         </div>
       </template>
     </UModal>
