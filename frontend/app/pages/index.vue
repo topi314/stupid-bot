@@ -42,7 +42,7 @@ const stats = computed(() => {
               <UBadge v-else color="error" variant="subtle" icon="i-lucide-wifi-off" label="Not connected" />
             </div>
             <p class="mt-1 text-sm text-muted">
-              Up for {{ formatUptime(overview.bot.started_at) }} · {{ overview.bot.commands }} commands · {{ overview.bot.version }}@{{ overview.bot.commit.slice(0, 7) }} ({{ overview.bot.go_version }})
+              Up for {{ formatUptime(overview.bot.started_at) }} · {{ overview.bot.commands }} commands · {{ overview.bot.version }} · {{ overview.bot.commit.slice(0, 7) }} ({{ overview.bot.go_version }})
             </p>
           </div>
         </div>

@@ -15,6 +15,9 @@ RUN npx nuxt generate
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 
+# Go embeds the version from git into the binary, see internal/version.
+RUN apk add --no-cache git
+
 WORKDIR /build
 
 COPY go.mod go.sum ./
@@ -26,18 +29,13 @@ COPY --from=frontend /app/.output/public ./frontend/dist
 
 ARG TARGETOS
 ARG TARGETARCH
-# Which build this is, embedded into the binary, see internal/version.
-ARG VERSION=dev
-ARG COMMIT=unknown
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg \
     CGO_ENABLED=0 \
     GOOS=$TARGETOS \
     GOARCH=$TARGETARCH \
-    go build -trimpath -buildvcs=false \
-      -ldflags "-s -w -X github.com/topi314/stupid-bot/internal/version.Version=$VERSION -X github.com/topi314/stupid-bot/internal/version.Commit=$COMMIT" \
-      -o stupid-bot .
+    go build -trimpath -ldflags "-s -w" -o stupid-bot .
 
 
 # Certificates are the same everywhere too, and without a RUN in the last stage no other CPU has to be emulated.

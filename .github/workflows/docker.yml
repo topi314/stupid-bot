@@ -22,6 +22,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Go embeds the version from git, and needs the tags for it.
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -48,10 +51,6 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          # Embedded into the binary, see internal/version.
-          build-args: |
-            VERSION=${{ github.ref_name }}
-            COMMIT=${{ github.sha }}
           # The server is x86_64, so there is no other CPU to build for.
           platforms: linux/amd64
           push: true
