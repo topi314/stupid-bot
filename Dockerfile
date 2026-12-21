@@ -26,13 +26,18 @@ COPY --from=frontend /app/.output/public ./frontend/dist
 
 ARG TARGETOS
 ARG TARGETARCH
+# Which build this is, embedded into the binary, see internal/version.
+ARG VERSION=dev
+ARG COMMIT=unknown
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg \
     CGO_ENABLED=0 \
     GOOS=$TARGETOS \
     GOARCH=$TARGETARCH \
-    go build -trimpath -buildvcs=false -o stupid-bot .
+    go build -trimpath -buildvcs=false \
+      -ldflags "-s -w -X github.com/topi314/stupid-bot/internal/version.Version=$VERSION -X github.com/topi314/stupid-bot/internal/version.Commit=$COMMIT" \
+      -o stupid-bot .
 
 
 # Certificates are the same everywhere too, and without a RUN in the last stage no other CPU has to be emulated.
@@ -45,11 +50,6 @@ FROM alpine
 
 COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /build/stupid-bot /bin/stupid-bot
-
-# Which build this is, see internal/version.
-ARG VERSION=dev
-ARG COMMIT=unknown
-ENV STUPIDBOT_VERSION=$VERSION STUPIDBOT_COMMIT=$COMMIT
 
 ENTRYPOINT ["/bin/stupid-bot"]
 
