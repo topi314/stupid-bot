@@ -26,6 +26,11 @@
 /* Tailwind 4 gives buttons the default arrow cursor; show the hand on everything clickable, and the "not allowed"
    cursor on what is disabled. */
 @layer base {
+  /* Keep the scrollbar's space even without one, so the page doesn't move left when a long page gets one. */
+  html {
+    scrollbar-gutter: stable;
+  }
+
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   [role="tab"],
