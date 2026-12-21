@@ -63,6 +63,15 @@ type IssueComment struct {
 	ViaShare   bool
 }
 
+type McpToken struct {
+	Hash      []byte
+	Kind      string
+	ClientID  string
+	UserID    int64
+	ExpiresAt pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+}
+
 type Note struct {
 	ID        int64
 	Name      string
@@ -71,6 +80,13 @@ type Note struct {
 	ChannelID int64
 	UserID    int64
 	CreatedAt pgtype.Timestamptz
+}
+
+type OauthClient struct {
+	ID           string
+	Name         string
+	RedirectUris []string
+	CreatedAt    pgtype.Timestamptz
 }
 
 type OauthToken struct {

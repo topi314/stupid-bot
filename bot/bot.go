@@ -37,6 +37,10 @@ type Bot struct {
 	attachments *attachmentStore
 	// oauth logs in with Discord to read the names of your servers, nil when it isn't set up.
 	oauth *oauth2.Client
+	// mcpCodes are the OAuth authorization codes MCP clients trade for tokens.
+	mcpCodes *mcpCodes
+	ctx      context.Context
+	cancel   context.CancelFunc
 }
 
 func New(cfg Config, version string, commit string) (*Bot, error) {
@@ -75,6 +79,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 
 	return &Bot{
 		oauth:       oauth,
+		mcpCodes:    newMCPCodes(),
 		Config:      cfg,
 		Version:     version,
 		Commit:      commit,
@@ -90,6 +95,10 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 // Start syncs the commands when configured, connects to the gateway and starts the website.
 func (b *Bot) Start(commands []discord.ApplicationCommandCreate) error {
 	b.Commands = commands
+	b.ctx, b.cancel = context.WithCancel(context.Background())
+	if b.authEnabled() {
+		go b.cleanMCPTokens(b.ctx)
+	}
 
 	routes, err := b.routes()
 	if err != nil {
@@ -131,6 +140,9 @@ func (b *Bot) Connected() bool {
 }
 
 func (b *Bot) Close() {
+	if b.cancel != nil {
+		b.cancel()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

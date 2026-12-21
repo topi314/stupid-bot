@@ -26,7 +26,14 @@ Notes and issues show Discord markdown, custom emojis and mentions like Discord 
 
 It logs in with Discord: set `oauth.client_secret`, `oauth.public_url` and `oauth.allowed_users`, and add `<public_url>/api/discord/callback` as a redirect in the Discord Developer Portal. Logging in also reads the names of your servers, which the bot can't look up itself since it isn't in them. Without `oauth` set up there is no login, and anyone who reaches the website can use it.
 
-An issue can be shared with a link that shows just that issue, its comments and files, without logging in.
+An issue can be shared with a link that shows just that issue, its comments and files, without logging in. Anyone with the link can comment on it too.
+
+### MCP server
+
+`<public_url>/mcp` is an [MCP](https://modelcontextprotocol.io/) server, so AI clients like Claude can manage the notes and issues, and read the bot's status and counters. It needs the Discord login: the bot is its own OAuth server for it, so clients find it through `/.well-known/oauth-protected-resource`, register themselves, and send you to log in with Discord and allow them.
+
+- claude.ai: Settings → Connectors → Add custom connector, with `https://stupid.topi.lol/mcp`
+- Claude Code: `claude mcp add --transport http stupid-bot https://stupid.topi.lol/mcp`, then log in with `/mcp`
 
 ## Development
 

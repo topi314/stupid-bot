@@ -80,6 +80,12 @@ func sameOrigin(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// MCP clients use tokens, not cookies, so other sites can't use them in someone's name.
+		switch r.URL.Path {
+		case "/mcp", "/oauth/token", "/oauth/register":
+			next.ServeHTTP(w, r)
+			return
+		}
 		if origin := r.Header.Get("Origin"); origin != "" {
 			parsed, err := url.Parse(origin)
 			if err != nil || parsed.Host != r.Host {
@@ -106,4 +112,10 @@ func securityHeaders(next http.Handler) http.Handler {
 func isForeignKeyViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
+// isUniqueViolation reports whether a row would have a value that has to be unique twice, like a note's name.
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

@@ -19,6 +19,18 @@ func (b *Bot) routes() (http.Handler, error) {
 	mux.HandleFunc("PATCH /api/notes/{note}", b.handleUpdateNote)
 	mux.HandleFunc("DELETE /api/notes/{note}", b.handleDeleteNote)
 	mux.HandleFunc("GET /api/me", b.handleMe)
+
+	// The MCP server and the OAuth server that logs in to it, see mcp.go and mcp_oauth.go.
+	if b.authEnabled() {
+		mux.HandleFunc("GET /.well-known/oauth-protected-resource", b.handleProtectedResourceMetadata)
+		mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", b.handleProtectedResourceMetadata)
+		mux.HandleFunc("GET /.well-known/oauth-authorization-server", b.handleAuthServerMetadata)
+		mux.HandleFunc("POST /oauth/register", b.handleRegister)
+		mux.HandleFunc("GET /oauth/authorize", b.handleAuthorize)
+		mux.HandleFunc("POST /oauth/authorize", b.handleAuthorizeDecision)
+		mux.HandleFunc("POST /oauth/token", b.handleToken)
+		mux.Handle("/mcp", b.mcpHandler())
+	}
 	mux.HandleFunc("GET /api/discord/login", b.handleDiscordLogin)
 	mux.HandleFunc("GET /api/discord/callback", b.handleDiscordCallback)
 	mux.HandleFunc("POST /api/discord/logout", b.handleLogout)
