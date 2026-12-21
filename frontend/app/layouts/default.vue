@@ -3,8 +3,8 @@ import type { NavigationMenuItem } from "@nuxt/ui";
 
 const links: NavigationMenuItem[] = [
   { label: "Overview", to: "/", icon: "i-lucide-layout-dashboard", exact: true },
-  { label: "Notes", to: "/notes", icon: "i-lucide-notebook-pen" },
   { label: "Issues", to: "/issues", icon: "i-lucide-circle-dot" },
+  { label: "Notes", to: "/notes", icon: "i-lucide-notebook-pen" },
 ];
 </script>
 
