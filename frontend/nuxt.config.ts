@@ -50,7 +50,7 @@ export default defineNuxtConfig({
       meta: [
         { name: "viewport", content: "width=device-width, initial-scale=1" },
         { name: "robots", content: "noindex" },
-        { name: "theme-color", content: "#f59e0b" },
+        { name: "theme-color", content: "#5c5fea" },
       ],
       link: [{ rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
     },

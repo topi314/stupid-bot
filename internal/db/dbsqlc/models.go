@@ -13,6 +13,20 @@ type Counter struct {
 	Count int64
 }
 
+type DiscordChannel struct {
+	ID        int64
+	GuildID   int64
+	Name      string
+	UpdatedAt pgtype.Timestamptz
+}
+
+type DiscordGuild struct {
+	ID        int64
+	Name      string
+	IconUrl   string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type Issue struct {
 	ID          int64
 	Title       string

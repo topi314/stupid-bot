@@ -11,6 +11,11 @@ import (
 	"github.com/topi314/stupid-bot/internal/issues"
 )
 
+type issuesResponse struct {
+	Issues []issueResponse `json:"issues"`
+	Names  names           `json:"names"`
+}
+
 type issueResponse struct {
 	ID          int64      `json:"id"`
 	Title       string     `json:"title"`
@@ -55,10 +60,17 @@ func (b *Bot) handleIssues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := make([]issueResponse, 0, len(list))
+	var request nameRequest
 	for _, issue := range list {
 		response = append(response, newIssueResponse(issue))
+		request.user(issue.CreatedBy)
+		request.mentions(issue.Title)
+		request.mentions(issue.Description)
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, issuesResponse{
+		Issues: response,
+		Names:  b.resolveNames(r.Context(), request),
+	})
 }
 
 type issueRequest struct {

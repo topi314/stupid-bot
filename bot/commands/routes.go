@@ -20,6 +20,7 @@ func New(b *bot.Bot) handler.Router {
 
 	r := handler.New()
 	r.Use(middleware.Go)
+	r.Use(c.rememberChannel)
 	// r.Use(filterUsers)
 
 	r.SlashCommand("/server-features", c.serverFeaturesCommand)

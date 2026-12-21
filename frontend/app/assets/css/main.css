@@ -1,6 +1,21 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+@theme static {
+  /* KittyBot's blurple, #5c5fea, as a palette. */
+  --color-blurple-50: #eef0fe;
+  --color-blurple-100: #e0e3fd;
+  --color-blurple-200: #c7cbfb;
+  --color-blurple-300: #a5a9f7;
+  --color-blurple-400: #8285f1;
+  --color-blurple-500: #5c5fea;
+  --color-blurple-600: #4d48dd;
+  --color-blurple-700: #413ac3;
+  --color-blurple-800: #36329e;
+  --color-blurple-900: #30307d;
+  --color-blurple-950: #1d1c49;
+}
+
 .dark {
   --ui-bg: #121212;
   --ui-bg-muted: #181818;

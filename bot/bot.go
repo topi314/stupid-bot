@@ -30,6 +30,7 @@ type Bot struct {
 	Translator *translate.Translator
 	Commands   []discord.ApplicationCommandCreate
 	server     *http.Server
+	names      *nameCache
 }
 
 func New(cfg Config, version string, commit string) (*Bot, error) {
@@ -60,6 +61,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		Discord:    client,
 		Database:   database,
 		Translator: translate.New(),
+		names:      newNameCache(),
 	}, nil
 }
 

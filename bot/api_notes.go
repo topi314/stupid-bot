@@ -11,6 +11,11 @@ import (
 	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
 )
 
+type notesResponse struct {
+	Notes []noteResponse `json:"notes"`
+	Names names          `json:"names"`
+}
+
 type noteResponse struct {
 	ID        int64     `json:"id"`
 	Name      string    `json:"name"`
@@ -41,10 +46,18 @@ func (b *Bot) handleNotes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := make([]noteResponse, 0, len(notes))
+	var request nameRequest
 	for _, note := range notes {
 		response = append(response, newNoteResponse(note))
+		request.user(note.UserID)
+		request.channel(note.ChannelID)
+		request.guild(note.GuildID)
+		request.mentions(note.Content)
 	}
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, notesResponse{
+		Notes: response,
+		Names: b.resolveNames(r.Context(), request),
+	})
 }
 
 type noteRequest struct {

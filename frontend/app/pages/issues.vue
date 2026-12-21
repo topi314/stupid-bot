@@ -1,8 +1,28 @@
 <script setup lang="ts">
-import type { Issue, IssueStatus } from "~/utils/types";
+import type { Issue, IssuesResponse, IssueStatus } from "~/utils/types";
 
 const { run, pending } = useApiAction();
-const { data: issues, status, error } = useFetch<Issue[]>("/api/issues", { lazy: true, server: false, default: () => [] });
+const { data, status, error } = useFetch<IssuesResponse>("/api/issues", { lazy: true, server: false });
+
+const issues = computed<Issue[]>({
+  get: () => data.value?.issues ?? [],
+  set: (value) => {
+    if (data.value) {
+      data.value.issues = value;
+    }
+  },
+});
+const names = computed(() => data.value?.names);
+
+const statusOrder: Record<IssueStatus, number> = { in_progress: 0, open: 1, closed: 2 };
+const sort = ref<"status" | "newest" | "oldest" | "updated" | "title">("status");
+const sortItems = [
+  { label: "Status", value: "status", icon: "i-lucide-list-checks" },
+  { label: "Newest", value: "newest", icon: "i-lucide-arrow-down-wide-narrow" },
+  { label: "Oldest", value: "oldest", icon: "i-lucide-arrow-up-narrow-wide" },
+  { label: "Recently updated", value: "updated", icon: "i-lucide-clock" },
+  { label: "Title", value: "title", icon: "i-lucide-arrow-down-a-z" },
+];
 
 const tabs = computed(() => [
   { label: "Active", value: "active", badge: issues.value.filter((issue) => issue.status !== "closed").length },
@@ -13,12 +33,24 @@ const tab = ref("active");
 const search = ref("");
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase().replace(/^#/, "");
-  return issues.value.filter((issue) => {
+  const list = issues.value.filter((issue) => {
     if (tab.value === "active" ? issue.status === "closed" : tab.value !== "all" && issue.status !== tab.value) {
       return false;
     }
     return !query || String(issue.id) === query || issue.title.toLowerCase().includes(query) || issue.description.toLowerCase().includes(query);
   });
+  switch (sort.value) {
+    case "newest":
+      return list.sort((a, b) => b.id - a.id);
+    case "oldest":
+      return list.sort((a, b) => a.id - b.id);
+    case "updated":
+      return list.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    case "title":
+      return list.sort((a, b) => a.title.localeCompare(b.title));
+    default:
+      return list.sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || b.id - a.id);
+  }
 });
 
 // The editor creates an issue when editing is null, and edits that issue otherwise.
@@ -85,10 +117,11 @@ async function deleteIssue() {
     <div class="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
       <div>
         <h1 class="text-2xl font-semibold">Issues</h1>
-        <p class="text-sm text-muted">Also in Discord with <code>/issues create|list|show|close|reopen</code>.</p>
+        <p class="text-sm text-muted">Also in Discord with <code>/issues create|list|show|close|reopen</code>, or the Create Issue command on a message.</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" />
+        <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="w-44" />
         <UButton icon="i-lucide-plus" label="New issue" @click="openEditor(null)" />
       </div>
     </div>
@@ -96,7 +129,7 @@ async function deleteIssue() {
     <UTabs v-model="tab" :items="tabs" :content="false" variant="link" class="mb-4" />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" />
-    <div v-else-if="status === 'pending'" class="space-y-3">
+    <div v-else-if="status === 'pending' && !data" class="space-y-3">
       <USkeleton v-for="i in 4" :key="i" class="h-20 w-full" />
     </div>
     <div v-else-if="!issues.length" class="rounded-lg border border-dashed border-default p-10 text-center text-muted">
@@ -109,14 +142,18 @@ async function deleteIssue() {
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-dimmed">#{{ issue.id }}</span>
-              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''">{{ issue.title }}</span>
+              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''"><DiscordText :text="issue.title" :names="names" /></span>
               <UBadge :label="issueStatus(issue.status).label" :color="issueStatus(issue.status).color" variant="subtle" size="sm" />
             </div>
-            <p v-if="issue.description" class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted">{{ issue.description }}</p>
+            <p v-if="issue.description" class="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm text-muted"><DiscordText :text="issue.description" :names="names" /></p>
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
               <span>Opened {{ formatDate(issue.created_at) }}</span>
               <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
-              <span v-if="issue.created_by" class="flex items-center gap-1"><UIcon name="i-lucide-user" />{{ issue.created_by }}</span>
+              <span v-if="issue.created_by" class="flex items-center gap-1">
+                <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
+                <UIcon v-else name="i-lucide-user" />
+                {{ userLabel(names, issue.created_by) }}
+              </span>
             </div>
           </div>
           <div class="flex shrink-0 gap-1">

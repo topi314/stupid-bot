@@ -48,3 +48,20 @@ export interface Issue {
   updated_at: string;
   closed_at: string | null;
 }
+
+export interface Names {
+  users: Record<string, { name: string; avatar_url: string }>;
+  // guild_id is null for DMs, whose name is who they are with.
+  channels: Record<string, { name: string; guild_id: string | null }>;
+  guilds: Record<string, { name: string; icon_url: string }>;
+}
+
+export interface NotesResponse {
+  notes: Note[];
+  names: Names;
+}
+
+export interface IssuesResponse {
+  issues: Issue[];
+  names: Names;
+}
