@@ -5,12 +5,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/topi314/stupid-bot/internal/ai"
 	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
 	"github.com/topi314/stupid-bot/internal/issues"
 )
@@ -28,6 +26,7 @@ type issueResponse struct {
 	OriginalDescription *string  `json:"original_description"`
 	Status              string   `json:"status"`
 	Projects            []string `json:"projects"`
+	Labels              []string `json:"labels"`
 	// SourceURL links to the Discord message the issue was made from.
 	SourceURL   *string              `json:"source_url"`
 	CreatedBy   Snowflake            `json:"created_by"`
@@ -48,6 +47,7 @@ func newIssueResponse(issue dbsqlc.Issue) issueResponse {
 		OriginalDescription: issue.OriginalDescription,
 		Status:              issue.Status,
 		Projects:            issue.Projects,
+		Labels:              issue.Labels,
 		SourceURL:           issue.SourceURL,
 		CreatedBy:           Snowflake(issue.CreatedBy),
 		CreatedAt:           issue.CreatedAt.Time,
@@ -146,16 +146,24 @@ type issueRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Status      string `json:"status"`
-	// Projects stay as they are when they aren't sent.
+	// Projects and labels stay as they are when they aren't sent.
 	Projects *[]string `json:"projects"`
+	Labels   *[]string `json:"labels"`
 }
 
-// projects cleans the request's projects, nil when it has none.
+// projects and labels clean the request's projects and labels, nil when it has none.
 func (r issueRequest) projects() []string {
 	if r.Projects == nil {
 		return nil
 	}
-	return issues.CleanProjects(*r.Projects)
+	return issues.CleanTags(*r.Projects)
+}
+
+func (r issueRequest) labels() []string {
+	if r.Labels == nil {
+		return nil
+	}
+	return issues.CleanTags(*r.Labels)
 }
 
 // handleCreateIssue creates an issue. The title may be left empty for the AI to name it, see CreateIssue.
@@ -168,6 +176,7 @@ func (b *Bot) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		Title:       request.Title,
 		Description: request.Description,
 		Projects:    request.projects(),
+		Labels:      request.labels(),
 		Actor:       b.websiteActor(r),
 	})
 	if msg != "" {
@@ -217,6 +226,7 @@ func (b *Bot) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		Description: description,
 		Status:      request.Status,
 		Projects:    request.projects(),
+		Labels:      request.labels(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "That issue doesn't exist anymore")
@@ -257,10 +267,11 @@ func (b *Bot) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 type projectsResponse struct {
-	// Projects are the projects issues have, the most used first.
+	// Projects and Labels are the ones issues have, the most used first.
 	Projects []string `json:"projects"`
-	// Suggestions is whether the AI can suggest titles and projects, see ai in the config.
-	Suggestions bool `json:"suggestions"`
+	Labels   []string `json:"labels"`
+	// AI is whether the AI is set up, which names new issues and touches issues up. See ai in the config.
+	AI bool `json:"ai"`
 }
 
 func (b *Bot) handleProjects(w http.ResponseWriter, r *http.Request) {
@@ -269,55 +280,15 @@ func (b *Bot) handleProjects(w http.ResponseWriter, r *http.Request) {
 		b.internalError(w, r, "failed to list projects", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, projectsResponse{Projects: projects, Suggestions: b.AI != nil})
-}
-
-type suggestRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-}
-
-// handleSuggestIssue asks the AI for an issue's title and projects. Nothing is saved, the editor fills them in.
-func (b *Bot) handleSuggestIssue(w http.ResponseWriter, r *http.Request) {
-	var request suggestRequest
-	if !decodeJSON(w, r, &request) {
-		return
-	}
-	suggestion, msg, err := b.SuggestIssue(r.Context(), request.Title, request.Description)
-	if msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
-		return
-	}
+	labels, err := b.Database.ListLabels(r.Context())
 	if err != nil {
-		slog.ErrorContext(r.Context(), "failed to suggest issue", slog.Any("err", err))
-		writeError(w, http.StatusBadGateway, "The AI couldn't suggest anything, please try again")
+		b.internalError(w, r, "failed to list labels", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, suggestion)
+	writeJSON(w, http.StatusOK, projectsResponse{Projects: projects, Labels: labels, AI: b.AI != nil})
 }
 
-// SuggestIssue asks the AI for an issue's title and projects, reusing the projects other issues have. msg is for the
-// user when there is nothing to suggest from, or no AI.
-func (b *Bot) SuggestIssue(ctx context.Context, title string, description string) (ai.Suggestion, string, error) {
-	if b.AI == nil {
-		return ai.Suggestion{}, "Suggestions aren't set up, see ai in the config", nil
-	}
-	title, description = strings.TrimSpace(title), strings.TrimSpace(description)
-	if title == "" && description == "" {
-		return ai.Suggestion{}, "Write something about the issue first", nil
-	}
-	if len(title) > issues.MaxTitle || len(description) > issues.MaxDescription {
-		return ai.Suggestion{}, "The issue is too long", nil
-	}
-	existing, err := b.Database.ListProjects(ctx)
-	if err != nil {
-		return ai.Suggestion{}, "", err
-	}
-	suggestion, err := b.AI.Suggest(ctx, title, description, existing, false)
-	return suggestion, "", err
-}
-
-// handleTouchUpIssue lets the AI touch up an issue's description, keeping the original.
+// handleTouchUpIssue lets the AI touch up an issue's title, description and projects, keeping the original description.
 func (b *Bot) handleTouchUpIssue(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "issue")
 	if !ok {

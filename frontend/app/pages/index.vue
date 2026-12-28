@@ -114,7 +114,7 @@ const stats = computed(() => {
                 <UIcon :name="issueStatus(issue.status).icon" class="size-4 shrink-0" :class="issueStatus(issue.status).iconClass" />
                 <span class="text-sm text-dimmed tabular-nums">#{{ issue.id }}</span>
                 <span class="min-w-0 flex-1 truncate"><DiscordText :text="issue.title" inline /></span>
-                <span class="shrink-0 text-xs text-dimmed">{{ formatDate(issue.updated_at) }}</span>
+                <span class="shrink-0 text-xs text-dimmed max-sm:hidden">{{ formatDate(issue.updated_at) }}</span>
               </NuxtLink>
             </li>
           </ul>

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -131,6 +132,19 @@ func TestMCPIssueWork(t *testing.T) {
 	prompt, err := session.GetPrompt(ctx, &mcp.GetPromptParams{Name: "work_on_issue", Arguments: map[string]string{"issue": "#" + id}})
 	if err != nil || len(prompt.Messages) != 1 || !strings.Contains(prompt.Messages[0].Content.(*mcp.TextContent).Text, "issue #"+id) {
 		t.Fatalf("prompt: %v %+v", err, prompt)
+	}
+
+	// Labels go in and filter the list.
+	call("create_issue", map[string]any{"title": "Add dark mode", "projects": []string{"website"}, "labels": []string{"feature", "Feature"}})
+	var listed struct {
+		Issues []mcpIssue `json:"issues"`
+	}
+	if err = json.Unmarshal([]byte(call("list_issues", map[string]any{"label": "FEATURE", "status": "all"})), &listed); err != nil ||
+		len(listed.Issues) != 1 || listed.Issues[0].Title != "Add dark mode" || !reflect.DeepEqual(listed.Issues[0].Labels, []string{"feature"}) {
+		t.Fatalf("labels: %v %+v", err, listed)
+	}
+	if out = call("list_projects", nil); !strings.Contains(out, `"feature"`) {
+		t.Fatalf("list_projects has no labels: %s", out)
 	}
 
 	// Wrong references explain themselves.

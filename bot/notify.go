@@ -186,7 +186,7 @@ func (b *Bot) notificationEmbed(issue dbsqlc.Issue, what string) discord.Embed {
 	}
 	var color int
 	if len(issue.Projects) > 0 {
-		color = issues.ProjectColor(issue.Projects[0])
+		color = issues.TagColor(issue.Projects[0])
 	}
 	return discord.Embed{
 		Author:    &discord.EmbedAuthor{Name: shortText(what, 256)},

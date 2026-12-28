@@ -1,22 +1,16 @@
-import type { IssueAI, IssueSuggestion, ProjectsResponse } from "~/utils/types";
+import type { IssueAI, ProjectsResponse } from "~/utils/types";
 
-// useProjects is the projects issues have, for picking them, and whether the AI can suggest titles and projects.
+// useProjects is the projects and labels issues have, for picking them, and whether the AI is set up.
 export function useProjects() {
   const { data, refresh } = useFetch<ProjectsResponse>("/api/projects", { key: "projects", lazy: true, server: false });
   const projects = computed(() => data.value?.projects ?? []);
-  const suggestions = computed(() => data.value?.suggestions ?? false);
-
-  const { run, pending: suggesting } = useApiAction();
-  // suggest asks the AI for an issue's title and projects. Nothing is saved, it returns undefined when it failed.
-  async function suggest(title: string, description: string): Promise<IssueSuggestion | undefined> {
-    return (await run(() => $fetch<IssueSuggestion>("/api/issues/suggest", { method: "POST", body: { title, description } }))) ?? undefined;
-  }
-
-  return { projects, suggestions, refresh, suggest, suggesting };
+  const labels = computed(() => data.value?.labels ?? []);
+  const ai = computed(() => data.value?.ai ?? false);
+  return { projects, labels, ai, refresh };
 }
 
-// addProject adds a project to a list unless it has it already, ignoring case.
-export function addProject(list: string[], project: string): string[] {
+// addTag adds a project or label to a list unless it has it already, ignoring case.
+export function addTag(list: string[], project: string): string[] {
   const cleaned = project.trim().replace(/^#/, "");
   if (!cleaned || list.some((existing) => existing.toLowerCase() === cleaned.toLowerCase())) {
     return list;

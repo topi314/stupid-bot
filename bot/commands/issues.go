@@ -55,6 +55,12 @@ var issuesCommand = discord.SlashCommandCreate{
 					MaxLength:    intPtr(500),
 					Autocomplete: true,
 				},
+				discord.ApplicationCommandOptionString{
+					Name:         "labels",
+					Description:  "What kind of issue it is, like bug or feature, separated by commas",
+					MaxLength:    intPtr(500),
+					Autocomplete: true,
+				},
 				privateOption,
 			},
 		},
@@ -75,6 +81,11 @@ var issuesCommand = discord.SlashCommandCreate{
 				discord.ApplicationCommandOptionString{
 					Name:         "project",
 					Description:  "Only issues in this project",
+					Autocomplete: true,
+				},
+				discord.ApplicationCommandOptionString{
+					Name:         "label",
+					Description:  "Only issues with this label",
 					Autocomplete: true,
 				},
 				privateOption,
@@ -143,6 +154,9 @@ func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
 	if len(issue.Projects) > 0 {
 		fields = append(fields, discord.EmbedField{Name: "Projects", Value: projectList(issue.Projects), Inline: boolPtr(true)})
 	}
+	if len(issue.Labels) > 0 {
+		fields = append(fields, discord.EmbedField{Name: "Labels", Value: projectList(issue.Labels), Inline: boolPtr(true)})
+	}
 	if issue.SourceURL != nil {
 		fields = append(fields, discord.EmbedField{Name: "From", Value: "[The message](" + *issue.SourceURL + ")", Inline: boolPtr(true)})
 	}
@@ -157,7 +171,7 @@ func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
 	// Discord has one colour per embed, so it is the first project's.
 	var color int
 	if len(issue.Projects) > 0 {
-		color = issues.ProjectColor(issue.Projects[0])
+		color = issues.TagColor(issue.Projects[0])
 	}
 	return discord.Embed{
 		Color:       color,
@@ -169,7 +183,7 @@ func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
 	}
 }
 
-// projectList shows projects like `bot` `website`.
+// projectList shows projects or labels like `bot` `website`.
 func projectList(projects []string) string {
 	quoted := make([]string, len(projects))
 	for i, project := range projects {
@@ -190,7 +204,8 @@ func (c *commands) issueCreateCommand(data discord.SlashCommandInteractionData, 
 	draft := bot.IssueDraft{
 		Title:       data.String("title"),
 		Description: data.String("description"),
-		Projects:    issues.ParseProjects(data.String("projects")),
+		Projects:    issues.ParseTags(data.String("projects")),
+		Labels:      issues.ParseTags(data.String("labels")),
 		CreatedBy:   int64(e.User().ID),
 		Actor:       bot.UserActor(e.User().ID),
 	}
@@ -215,7 +230,7 @@ func (c *commands) issueCreateCommand(data discord.SlashCommandInteractionData, 
 	return err
 }
 
-// createdIssueUpdate is the reply to a new issue: what the AI did, the issue and its Suggest button.
+// createdIssueUpdate is the reply to a new issue: what the AI did, the issue and its Touch up button.
 func (c *commands) createdIssueUpdate(issue dbsqlc.Issue, result bot.IssueAI, extra string) discord.MessageUpdate {
 	content := "Issue created!" + extra
 	if summary := result.Summary(); summary != "" {
@@ -227,6 +242,7 @@ func (c *commands) createdIssueUpdate(issue dbsqlc.Issue, result bot.IssueAI, ex
 func (c *commands) issueListCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	status, _ := data.OptString("status")
 	project := strings.TrimPrefix(strings.TrimSpace(data.String("project")), "#")
+	label := strings.TrimPrefix(strings.TrimSpace(data.String("label")), "#")
 
 	var filter *string
 	if issues.ValidStatus(status) {
@@ -247,9 +263,12 @@ func (c *commands) issueListCommand(data discord.SlashCommandInteractionData, e 
 		if project != "" && !slices.ContainsFunc(issue.Projects, func(p string) bool { return strings.EqualFold(p, project) }) {
 			continue
 		}
+		if label != "" && !slices.ContainsFunc(issue.Labels, func(l string) bool { return strings.EqualFold(l, label) }) {
+			continue
+		}
 		line := fmt.Sprintf("%s **#%d** %s", issues.StatusEmoji(issue.Status), issue.ID, issue.Title)
-		if len(issue.Projects) > 0 {
-			line += " " + projectList(issue.Projects)
+		if tags := append(slices.Clone(issue.Projects), issue.Labels...); len(tags) > 0 {
+			line += " " + projectList(tags)
 		}
 		line += "\n"
 		if sb.Len()+len(line) > 1900 {
@@ -407,14 +426,16 @@ func (c *commands) issueMessageCommand(data discord.MessageCommandInteractionDat
 			WithMaxLength(500).
 			WithRequired(false).
 			WithPlaceholder("Separated by commas, like bot, website")),
+		discord.NewLabel("Labels", discord.NewShortTextInput("labels").
+			WithMaxLength(500).
+			WithRequired(false).
+			WithPlaceholder("What kind of issue it is, like bug or feature")),
+		// Forms can have at most 5 parts, so the note about the message's attachments is the description of Files.
 		discord.NewLabel("Files", discord.FileUploadComponent{
 			CustomID:  "files",
 			MinValues: intPtr(0),
 			MaxValues: 10,
-		}),
-	}
-	if note, ok := attachmentNote(message.Attachments, "issue"); ok {
-		components = append(components, note)
+		}).WithDescription(attachmentsDescription(message.Attachments, "issue")),
 	}
 
 	return e.Modal(discord.ModalCreate{
@@ -434,7 +455,8 @@ func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
 	draft := bot.IssueDraft{
 		Title:       e.Data.Text("title"),
 		Description: e.Data.Text("description"),
-		Projects:    issues.ParseProjects(e.Data.Text("projects")),
+		Projects:    issues.ParseTags(e.Data.Text("projects")),
+		Labels:      issues.ParseTags(e.Data.Text("labels")),
 		CreatedBy:   int64(e.User().ID),
 		Actor:       bot.UserActor(e.User().ID),
 		SourceURL:   &link,

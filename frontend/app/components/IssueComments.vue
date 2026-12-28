@@ -100,15 +100,21 @@ async function deleteComment() {
           :src="comment.author_id ? userAvatar(names, comment.author_id) : undefined"
           :icon="comment.via_share ? 'i-lucide-link' : comment.author_id ? 'i-lucide-user' : 'i-lucide-globe'"
           size="sm"
-          class="mt-0.5 shrink-0"
+          class="mt-0.5 shrink-0 max-sm:hidden"
         />
         <div class="min-w-0 flex-1 rounded-md border border-default bg-default/40 px-3 py-2">
-          <div class="mb-1 flex items-center gap-2 text-xs text-dimmed">
+          <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-dimmed">
             <span class="font-medium text-muted">{{ author(comment) }}</span>
             <UBadge v-if="comment.via_share" label="via share link" color="info" variant="subtle" size="sm" />
             <UBadge v-if="comment.via_bot" label="bot" icon="i-lucide-bot" color="primary" variant="subtle" size="sm" />
-            <span>{{ formatDate(comment.created_at) }}</span>
-            <a v-if="comment.source_url" :href="comment.source_url" target="_blank" rel="noopener" class="flex items-center gap-1 hover:text-default">
+            <span class="whitespace-nowrap">{{ formatDate(comment.created_at) }}</span>
+            <a
+              v-if="comment.source_url"
+              :href="comment.source_url"
+              target="_blank"
+              rel="noopener"
+              class="flex items-center gap-1 whitespace-nowrap hover:text-default"
+            >
               <UIcon name="i-lucide-message-square-share" />From a Discord message
             </a>
             <UButton
@@ -118,7 +124,7 @@ async function deleteComment() {
               variant="ghost"
               icon="i-lucide-trash-2"
               aria-label="Delete comment"
-              class="ms-auto"
+              class="-my-1 ms-auto"
               @click="deleting = comment"
             />
           </div>

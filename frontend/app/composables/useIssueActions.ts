@@ -12,11 +12,36 @@ export function nextStep(issue: Issue) {
   return nextSteps[issue.status];
 }
 
-// useIssueActions changes issues: their status, sharing and deleting. updated gets the issue as it is afterwards, edit
-// and remove are what the menu's Edit and Delete do.
+// useIssueActions changes issues: their status, sharing, touching them up with the AI and deleting. updated gets the
+// issue as it is afterwards, edit and remove are what the menu's Edit and Delete do.
 export function useIssueActions(handlers: { updated: (issue: Issue) => void; edit: (issue: Issue) => void; remove: (issue: Issue) => void }) {
   const { run, pending } = useApiAction();
   const toast = useToast();
+  const { ai, refresh: refreshProjects } = useProjects();
+
+  // touchUp lets the AI touch up the issue's title, description and projects, saved right away. The description as it
+  // was written is kept, restoreOriginal puts it back.
+  const { run: runAI, pending: touchingUp } = useApiAction();
+  async function touchUp(issue: Issue) {
+    const updated = await runAI(() => $fetch<Issue & { changed: boolean }>(`/api/issues/${issue.id}/touch-up`, { method: "POST" }));
+    if (updated) {
+      handlers.updated({ ...issue, ...updated });
+      refreshProjects();
+      toast.add({
+        title: updated.changed ? `#${issue.id} touched up` : "Nothing to touch up",
+        description: updated.changed ? "The original description is kept on its page." : "The AI found it fine as it is.",
+        color: "success",
+        icon: "i-lucide-sparkles",
+      });
+    }
+  }
+
+  async function restoreOriginal(issue: Issue) {
+    const updated = await runAI(() => $fetch<Issue>(`/api/issues/${issue.id}/restore-description`, { method: "POST" }), "The original text is back");
+    if (updated) {
+      handlers.updated({ ...issue, ...updated });
+    }
+  }
 
   async function setStatus(issue: Issue, status: IssueStatus) {
     const updated = await run(() =>
@@ -66,10 +91,12 @@ export function useIssueActions(handlers: { updated: (issue: Issue) => void; edi
           { label: "Stop sharing", icon: "i-lucide-link-2-off", onSelect: () => unshare(issue) },
         ]
       : [{ label: "Share with a link", icon: "i-lucide-link", onSelect: () => share(issue) }];
+    const aiItems: DropdownMenuItem[] = ai.value ? [{ label: "Touch up with AI", icon: "i-lucide-sparkles", onSelect: () => touchUp(issue) }] : [];
     return [
       issueStatuses
         .filter((s) => s.value !== issue.status && s.value !== next)
         .map((s) => ({ label: `Mark ${s.label.toLowerCase()}`, icon: s.icon, onSelect: () => setStatus(issue, s.value) })),
+      aiItems,
       shareItems,
       [
         { label: "Edit", icon: "i-lucide-pencil", onSelect: () => handlers.edit(issue) },
@@ -78,5 +105,5 @@ export function useIssueActions(handlers: { updated: (issue: Issue) => void; edi
     ];
   }
 
-  return { pending, setStatus, deleteIssue, menuItems };
+  return { pending, setStatus, deleteIssue, menuItems, ai, touchUp, touchingUp, restoreOriginal };
 }

@@ -54,6 +54,7 @@ type Issue struct {
 	Projects            []string
 	OriginalDescription *string
 	SourceURL           *string
+	Labels              []string
 }
 
 type IssueComment struct {

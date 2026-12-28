@@ -22,10 +22,10 @@ func TestLive(t *testing.T) {
 		{"Übersetzung", "/translate übersetzt Nachrichten mit Emojis falsch, die Emojis verschwinden"},
 	} {
 		start := time.Now()
-		suggestion, err := client.Suggest(context.Background(), issue.title, issue.description, existing, true)
+		suggestion, err := client.Suggest(context.Background(), Request{Title: issue.title, Description: issue.description, Existing: existing, ExistingLabels: []string{"bug", "feature"}, TouchUp: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("%5.1fs %q -> %q %q\n  %q\n  -> %q", time.Since(start).Seconds(), issue.title, suggestion.Title, suggestion.Projects, issue.description, suggestion.Description)
+		t.Logf("%5.1fs %q -> %q projects %q labels %q", time.Since(start).Seconds(), issue.title, suggestion.Title, suggestion.Projects, suggestion.Labels)
 	}
 }

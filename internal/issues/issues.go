@@ -66,26 +66,26 @@ func Validate(title string, description string) (string, string, string) {
 }
 
 const (
-	MaxProjects       = 10
-	MaxProjectLength  = 50
+	MaxTags           = 10
+	MaxTagLength      = 50
 	projectSeparators = ",\n"
 )
 
-// ParseProjects splits a comma separated list of projects, like "bot, website".
-func ParseProjects(s string) []string {
-	return CleanProjects(strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(projectSeparators, r) }))
+// ParseTags splits a comma separated list of projects or labels, like "bot, website".
+func ParseTags(s string) []string {
+	return CleanTags(strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(projectSeparators, r) }))
 }
 
-// CleanProjects trims projects, drops empty ones and duplicates (ignoring case), cuts them to MaxProjectLength and keeps
-// at most MaxProjects of them. It never returns nil, so an empty list clears an issue's projects.
-func CleanProjects(projects []string) []string {
+// CleanTags trims projects or labels, drops empty ones and duplicates (ignoring case), cuts them to MaxTagLength and
+// keeps at most MaxTags of them. It never returns nil, so an empty list clears an issue's projects or labels.
+func CleanTags(projects []string) []string {
 	cleaned := make([]string, 0, len(projects))
 	seen := map[string]bool{}
 	for _, project := range projects {
 		project = strings.Join(strings.Fields(project), " ")
 		project = strings.TrimPrefix(project, "#")
-		if len(project) > MaxProjectLength {
-			project = strings.TrimSpace(project[:MaxProjectLength])
+		if len(project) > MaxTagLength {
+			project = strings.TrimSpace(project[:MaxTagLength])
 		}
 		key := strings.ToLower(project)
 		if project == "" || seen[key] {
@@ -93,7 +93,7 @@ func CleanProjects(projects []string) []string {
 		}
 		seen[key] = true
 		cleaned = append(cleaned, project)
-		if len(cleaned) == MaxProjects {
+		if len(cleaned) == MaxTags {
 			break
 		}
 	}
@@ -122,9 +122,9 @@ func TitleFrom(description string) string {
 	return "Untitled issue"
 }
 
-// ProjectHue is a project's colour as a hue from 0 to 359, from the FNV-1a hash of its lowercased name. The website
-// computes the same in frontend/app/utils/projects.ts, so a project has the same colour everywhere.
-func ProjectHue(project string) int {
+// TagHue is a project's or label's colour as a hue from 0 to 359, from the FNV-1a hash of its lowercased name. The
+// website computes the same in frontend/app/utils/projects.ts, so it has the same colour everywhere.
+func TagHue(project string) int {
 	hash := uint32(2166136261)
 	for _, b := range []byte(strings.ToLower(project)) {
 		hash ^= uint32(b)
@@ -133,10 +133,10 @@ func ProjectHue(project string) int {
 	return int(hash % 360)
 }
 
-// ProjectColor is a project's colour as RGB, like 0x5865f2, for Discord embeds.
-func ProjectColor(project string) int {
+// TagColor is a project's or label's colour as RGB, like 0x5865f2, for Discord embeds.
+func TagColor(project string) int {
 	// 65% saturation and 55% lightness are bright enough on Discord's light and dark themes.
-	return hslColor(ProjectHue(project), 0.65, 0.55)
+	return hslColor(TagHue(project), 0.65, 0.55)
 }
 
 // hslColor turns a hue (0 to 359), saturation and lightness (0 to 1) into RGB.
@@ -162,4 +162,3 @@ func hslColor(hue int, s float64, l float64) int {
 	}
 	return int(math.Round((r+m)*255))<<16 | int(math.Round((g+m)*255))<<8 | int(math.Round((b+m)*255))
 }
-

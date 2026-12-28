@@ -66,6 +66,8 @@ export interface Issue {
   original_description: string | null;
   status: IssueStatus;
   projects: string[];
+  // labels are what kind of issue it is, like bug or feature.
+  labels: string[];
   // source_url links to the Discord message the issue was made from.
   source_url: string | null;
   created_by: string | null;
@@ -132,13 +134,9 @@ export interface SharedIssueResponse {
 export interface ProjectsResponse {
   // projects are the projects issues have, the most used first.
   projects: string[];
-  // suggestions is whether the AI can suggest titles and projects.
-  suggestions: boolean;
-}
-
-export interface IssueSuggestion {
-  title: string;
-  projects: string[];
+  labels: string[];
+  // ai is whether the AI is set up, which names new issues and touches issues up.
+  ai: boolean;
 }
 
 // IssueAI is what the AI did to a new issue.

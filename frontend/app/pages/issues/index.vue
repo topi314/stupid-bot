@@ -33,8 +33,9 @@ const tabs = computed(() => [
 const tab = useQueryRef<string>("status", "active");
 const search = useQueryRef<string>("q", "");
 const opened = useQueryRef<string>("issue", "");
-// The project filter, "*" for every project.
+// The project and label filters, "*" for every one.
 const project = useQueryRef<string>("project", "*");
+const label = useQueryRef<string>("label", "*");
 
 // The filter offers the projects the issues have, the most used first.
 const projectItems = computed(() => {
@@ -47,6 +48,21 @@ const projectItems = computed(() => {
   const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return [{ label: "All projects", value: "*" }, ...sorted.map(([p, count]) => ({ label: `${p} (${count})`, value: p }))];
 });
+
+const labelItems = computed(() => {
+  const counts = new Map<string, number>();
+  for (const issue of issues.value) {
+    for (const l of issue.labels ?? []) {
+      counts.set(l, (counts.get(l) ?? 0) + 1);
+    }
+  }
+  const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return [{ label: "All labels", value: "*" }, ...sorted.map(([l, count]) => ({ label: `${l} (${count})`, value: l }))];
+});
+
+function hasLabel(issue: Issue, name: string): boolean {
+  return (issue.labels ?? []).some((l) => l.toLowerCase() === name.toLowerCase());
+}
 
 function inProject(issue: Issue, name: string): boolean {
   return (issue.projects ?? []).some((p) => p.toLowerCase() === name.toLowerCase());
@@ -65,12 +81,16 @@ const filtered = computed(() => {
     if (project.value !== "*" && !inProject(issue, project.value)) {
       return false;
     }
+    if (label.value !== "*" && !hasLabel(issue, label.value)) {
+      return false;
+    }
     return (
       !query ||
       String(issue.id) === query ||
       issue.title.toLowerCase().includes(query) ||
       issue.description.toLowerCase().includes(query) ||
-      (issue.projects ?? []).some((p) => p.toLowerCase().includes(query))
+      (issue.projects ?? []).some((p) => p.toLowerCase().includes(query)) ||
+      (issue.labels ?? []).some((l) => l.toLowerCase().includes(query))
     );
   });
   switch (sort.value) {
@@ -152,9 +172,10 @@ async function confirmDelete() {
     <div class="mb-4 flex flex-wrap items-center gap-2">
       <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" class="min-w-48 flex-[2]" />
       <USelect v-model="project" :items="projectItems" icon="i-lucide-tag" class="min-w-40 flex-1" />
+      <USelect v-model="label" :items="labelItems" icon="i-lucide-shapes" class="min-w-40 flex-1" />
       <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="min-w-40 flex-1" />
       <UButton
-        v-if="search || project !== '*'"
+        v-if="search || project !== '*' || label !== '*'"
         label="Clear"
         color="neutral"
         variant="ghost"
@@ -162,11 +183,20 @@ async function confirmDelete() {
         @click="
           search = '';
           project = '*';
+          label = '*';
         "
       />
     </div>
 
-    <UTabs v-model="tab" :items="tabs" :content="false" variant="link" class="mb-4" />
+    <!-- On phones the tabs scroll sideways instead of cutting their labels short. -->
+    <UTabs
+      v-model="tab"
+      :items="tabs"
+      :content="false"
+      variant="link"
+      class="mb-4"
+      :ui="{ list: 'overflow-x-auto overflow-y-hidden', trigger: 'shrink-0', label: 'overflow-visible text-clip' }"
+    />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="errorMessage(error)" />
     <div v-else-if="status === 'pending' && !data" class="space-y-3">
@@ -183,28 +213,68 @@ async function confirmDelete() {
           @click="toggle(issue)"
           @keydown.enter.self="toggle(issue)"
         >
-          <UIcon :name="issueStatus(issue.status).icon" class="mt-1 size-5 shrink-0" :class="issueStatus(issue.status).iconClass" />
+          <UIcon :name="issueStatus(issue.status).icon" class="mt-1.5 size-5 shrink-0" :class="issueStatus(issue.status).iconClass" />
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span class="text-dimmed">#{{ issue.id }}</span>
-              <span class="font-semibold" :class="issue.status === 'closed' ? 'text-muted line-through' : ''">
-                <DiscordText :text="issue.title" :names="names" inline />
-              </span>
-              <UBadge :label="issueStatus(issue.status).label" :color="issueStatus(issue.status).color" variant="subtle" size="sm" />
-              <UBadge v-if="issue.share_code" label="Shared" icon="i-lucide-link" color="info" variant="subtle" size="sm" />
+            <!-- The number, badges and actions share the top line, so the title gets the whole width on phones. -->
+            <div class="flex items-center gap-2">
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <span class="text-dimmed">#{{ issue.id }}</span>
+                <UBadge :label="issueStatus(issue.status).label" :color="issueStatus(issue.status).color" variant="subtle" size="sm" />
+                <UBadge v-if="issue.share_code" label="Shared" icon="i-lucide-link" color="info" variant="subtle" size="sm" />
+              </div>
+              <div class="-me-2 flex shrink-0 items-center" @click.stop>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="nextStep(issue).icon"
+                  :label="nextStep(issue).label"
+                  :disabled="pending"
+                  class="max-sm:hidden"
+                  @click="setStatus(issue, nextStep(issue).status)"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-maximize-2"
+                  :to="`/issues/${issue.id}`"
+                  aria-label="Open its page"
+                  title="Open its page"
+                />
+                <UDropdownMenu :items="menuItems(issue)">
+                  <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="More" />
+                </UDropdownMenu>
+                <UIcon name="i-lucide-chevron-down" class="mx-1 size-5 text-dimmed transition" :class="expanded.has(issue.id) ? 'rotate-180' : ''" />
+              </div>
+            </div>
+            <p class="font-semibold break-words" :class="issue.status === 'closed' ? 'text-muted line-through' : ''">
+              <DiscordText :text="issue.title" :names="names" inline />
+            </p>
+            <div v-if="issue.projects?.length || issue.labels?.length" class="mt-1 flex flex-wrap gap-1">
               <button v-for="p in issue.projects" :key="p" type="button" :title="`Only show ${p}`" @click.stop="project = p">
                 <ProjectBadge :project="p" />
               </button>
+              <button v-for="l in issue.labels" :key="`label-${l}`" type="button" :title="`Only show ${l}`" @click.stop="label = l">
+                <LabelBadge :label="l" />
+              </button>
             </div>
-            <p v-if="!expanded.has(issue.id) && preview(issue)" class="mt-0.5 truncate text-sm text-muted">
+            <p v-if="!expanded.has(issue.id) && preview(issue)" class="mt-1 truncate text-sm text-muted">
               <DiscordText :text="preview(issue)" :names="names" inline />
             </p>
             <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
-              <span>Opened {{ formatDate(issue.created_at) }}</span>
-              <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
-              <a v-if="issue.source_url" :href="issue.source_url" target="_blank" rel="noopener" class="flex items-center gap-1 hover:text-default" @click.stop
-                ><UIcon name="i-lucide-message-square-share" />From a Discord message</a
+              <span class="whitespace-nowrap">Opened {{ formatDate(issue.created_at) }}</span>
+              <span v-if="issue.closed_at" class="whitespace-nowrap">Closed {{ formatDate(issue.closed_at) }}</span>
+              <a
+                v-if="issue.source_url"
+                :href="issue.source_url"
+                target="_blank"
+                rel="noopener"
+                class="flex items-center gap-1 whitespace-nowrap hover:text-default"
+                @click.stop
               >
+                <UIcon name="i-lucide-message-square-share" />From a Discord message
+              </a>
               <span v-if="issue.created_by" class="flex items-center gap-1">
                 <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
                 <UIcon v-else name="i-lucide-user" />
@@ -213,31 +283,6 @@ async function confirmDelete() {
               <span v-if="issue.comments" class="flex items-center gap-1"><UIcon name="i-lucide-message-square" />{{ issue.comments }}</span>
               <span v-if="issue.attachments?.length" class="flex items-center gap-1"><UIcon name="i-lucide-paperclip" />{{ issue.attachments.length }}</span>
             </div>
-          </div>
-          <div class="flex shrink-0 items-center gap-1" @click.stop>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              :icon="nextStep(issue).icon"
-              :label="nextStep(issue).label"
-              :disabled="pending"
-              class="max-sm:hidden"
-              @click="setStatus(issue, nextStep(issue).status)"
-            />
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-maximize-2"
-              :to="`/issues/${issue.id}`"
-              aria-label="Open its page"
-              title="Open its page"
-            />
-            <UDropdownMenu :items="menuItems(issue)">
-              <UButton size="sm" color="neutral" variant="ghost" icon="i-lucide-ellipsis" aria-label="More" />
-            </UDropdownMenu>
-            <UIcon name="i-lucide-chevron-down" class="size-5 text-dimmed transition" :class="expanded.has(issue.id) ? 'rotate-180' : ''" />
           </div>
         </div>
 

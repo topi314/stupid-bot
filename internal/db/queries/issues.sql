@@ -1,7 +1,7 @@
 -- name: CreateIssue :one
-INSERT INTO issues (title, description, created_by, projects, original_description, source_url)
-VALUES ($1, $2, $3, coalesce(sqlc.narg('projects')::TEXT[], '{}'), sqlc.narg('original_description'),
-        sqlc.narg('source_url'))
+INSERT INTO issues (title, description, created_by, projects, labels, original_description, source_url)
+VALUES ($1, $2, $3, coalesce(sqlc.narg('projects')::TEXT[], '{}'), coalesce(sqlc.narg('labels')::TEXT[], '{}'),
+        sqlc.narg('original_description'), sqlc.narg('source_url'))
 RETURNING *;
 
 -- name: GetIssue :one
@@ -21,8 +21,9 @@ UPDATE issues
 SET title       = $2,
     description = $3,
     status      = sqlc.arg('status'),
-    -- Projects stay as they are when they aren't given.
+    -- Projects and labels stay as they are when they aren't given.
     projects    = coalesce(sqlc.narg('projects')::TEXT[], projects),
+    labels      = coalesce(sqlc.narg('labels')::TEXT[], labels),
     closed_at   = CASE
                       WHEN sqlc.arg('status') <> 'closed' THEN NULL
                       WHEN status = 'closed' THEN closed_at
@@ -87,10 +88,16 @@ GROUP BY project
 ORDER BY count(*) DESC, project;
 
 -- name: TouchUpIssue :one
--- The description the AI touched up. The first description as it was written stays the original.
+-- The title, description, projects and labels the AI touched up. The first description as it was written stays the
+-- original.
 UPDATE issues
-SET description          = $2,
-    original_description = coalesce(original_description, sqlc.arg('original')::TEXT),
+SET title                = $2,
+    description          = $3,
+    projects             = sqlc.arg('projects')::TEXT[],
+    labels               = sqlc.arg('labels')::TEXT[],
+    original_description = CASE
+                               WHEN description = $3 THEN original_description
+                               ELSE coalesce(original_description, description) END,
     updated_at           = now()
 WHERE id = $1
 RETURNING *;
@@ -103,3 +110,11 @@ SET description          = original_description,
 WHERE id = $1
   AND original_description IS NOT NULL
 RETURNING *;
+
+-- name: ListLabels :many
+-- The labels issues have, the most used first.
+SELECT label::TEXT AS label
+FROM issues,
+     unnest(labels) AS label
+GROUP BY label
+ORDER BY count(*) DESC, label;

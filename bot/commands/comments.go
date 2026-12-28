@@ -182,6 +182,19 @@ func (c *commands) addComment(ctx context.Context, issueID int64, text string, a
 	return comment, nil
 }
 
+// attachmentsDescription says the message's attachments are saved with what the form creates, for the description of its
+// Files field. It is empty when the message has none.
+func attachmentsDescription(attachments []discord.Attachment, what string) string {
+	switch len(attachments) {
+	case 0:
+		return ""
+	case 1:
+		return truncate(fmt.Sprintf("📎 %s from the message is saved with the %s too.", attachments[0].Filename, what), 100)
+	default:
+		return fmt.Sprintf("📎 The message's %d attachments are saved with the %s too.", len(attachments), what)
+	}
+}
+
 // attachmentNote is a line for a form saying the message's attachments are saved with what it creates.
 func attachmentNote(attachments []discord.Attachment, what string) (discord.LayoutComponent, bool) {
 	switch len(attachments) {

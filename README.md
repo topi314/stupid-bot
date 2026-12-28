@@ -9,7 +9,7 @@ A stupid user-installable Discord bot with a bunch of random commands, and a web
 - `/translate` & `Translate` message command — translates text via Google Translate
 - `/counter` — posts a button which counts how often it was clicked
 - `/note`, `/notes create|delete|list|search` & `Create Note`/`Notes` user & message commands — stores and sends notes
-- `/issues create|list|show|close|reopen|comment`, `create-issue` & `add-to-issue` message commands — a little issue tracker with projects, replies only you can see unless `private: false`
+- `/issues create|list|show|close|reopen|comment`, `create-issue` & `add-to-issue` message commands — a little issue tracker with projects and labels, replies only you can see unless `private: false`
 - `/server-features` — lists the features of the current server
 
 Notes, issues and comments made from a message keep its attachments. The bot saves its own copy in `storage.path`, since Discord's links to them expire.
@@ -19,7 +19,7 @@ Notes, issues and comments made from a message keep its attachments. The bot sav
 The bot serves a website on `server.address` (default `:8080`):
 
 - Overview — bot status, stats, open issues and the top `/counter` buttons
-- Issues — list, filter (by status and project), sort, create (with files), edit, close, comment on, share and delete issues
+- Issues — list, filter (by status, project and label), sort, create (with files), edit, close, comment on, share and delete issues
 - Notes — list, search, filter by server, channel and user, sort, create, edit and delete notes
 
 Notes and issues show Discord markdown, custom emojis and mentions like Discord does.
@@ -34,15 +34,15 @@ The bot DMs the users in `notifications.user_ids` about new issues, comments and
 
 ### AI
 
-New issues can leave their title empty, on the website, with `/issues create` and in the `create-issue` form (which also takes files). An AI then names the issue, picks its projects when it has none, and touches up its description: spelling, grammar and readability, keeping every detail. The description as it was written is kept, and the issue's page can show it. In Discord the reply comes once the AI is done.
+New issues can leave their title empty, on the website, with `/issues create` and in the `create-issue` form (which also takes files). An AI then names the issue, picks its projects and labels when it has none, and touches up its description: spelling, grammar and readability, keeping every detail. The description as it was written is kept, and the issue's page can show and restore it. In Discord the reply comes once the AI is done.
 
-Existing issues can be touched up too, with ✨ next to the description on an issue's page and **✨ Touch up description** under issues in Discord. The original stays restorable.
-
-For issues that already exist, **Suggest** in the issue editor and on an issue's page, and the **✨ Suggest title & projects** button under issues in Discord, suggest a title and projects. Nothing changes until you save or apply them.
+Existing issues can be touched up with ✨ on an issue's page, in the ⋯ menu of the issue list and under issues in Discord. It rewrites the title, description, projects and labels right away, keeping the original description.
 
 It uses a model on an [Ollama](https://ollama.com) server, so it costs nothing and the issues stay on your machines. Set `ai.url` to the server (like `http://localhost:11434`, it has to be reachable from the bot) and `ai.model` to a model it has pulled, `qwen3.5:9b` by default. Thinking is off unless `ai.think` is set, since naming an issue doesn't need it. Without `ai.url`, issues without a title are named after their description's first line.
 
-Projects get their own colour from their name, the same on the website and in Discord.
+### Projects and labels
+
+Issues have projects, what they belong to like `bot` or `website`, and labels, what kind of issue they are like `bug` or `feature`. Both are free text, with the ones already in use offered when picking, and both get their own colour from their name, the same on the website and in Discord.
 
 ### MCP server
 

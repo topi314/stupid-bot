@@ -27,11 +27,11 @@ func TestSuggest(t *testing.T) {
 	defer server.Close()
 
 	client := New(Config{URL: server.URL + "/"})
-	suggestion, err := client.Suggest(context.Background(), "counter bug", "clicking fast counts twice", []string{"bot", "website"}, false)
+	suggestion, err := client.Suggest(context.Background(), Request{Title: "counter bug", Description: "clicking fast counts twice", Existing: []string{"bot", "website"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Suggestion{Title: "Counter double-counts on fast clicks", Projects: []string{"bot", "website"}}
+	want := Suggestion{Title: "Counter double-counts on fast clicks", Projects: []string{"bot", "website"}, Labels: []string{}}
 	if !reflect.DeepEqual(suggestion, want) {
 		t.Fatalf("got %+v, want %+v", suggestion, want)
 	}
@@ -51,7 +51,7 @@ func TestSuggestError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := New(Config{URL: server.URL}).Suggest(context.Background(), "a", "", nil, false)
+	_, err := New(Config{URL: server.URL}).Suggest(context.Background(), Request{Title: "a"})
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("got %v", err)
 	}

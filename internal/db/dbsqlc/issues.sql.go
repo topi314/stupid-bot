@@ -41,10 +41,10 @@ func (q *Queries) CountIssuesByStatus(ctx context.Context) ([]CountIssuesByStatu
 }
 
 const createIssue = `-- name: CreateIssue :one
-INSERT INTO issues (title, description, created_by, projects, original_description, source_url)
-VALUES ($1, $2, $3, coalesce($4::TEXT[], '{}'), $5,
-        $6)
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+INSERT INTO issues (title, description, created_by, projects, labels, original_description, source_url)
+VALUES ($1, $2, $3, coalesce($4::TEXT[], '{}'), coalesce($5::TEXT[], '{}'),
+        $6, $7)
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 type CreateIssueParams struct {
@@ -52,6 +52,7 @@ type CreateIssueParams struct {
 	Description         string
 	CreatedBy           int64
 	Projects            []string
+	Labels              []string
 	OriginalDescription *string
 	SourceURL           *string
 }
@@ -62,6 +63,7 @@ func (q *Queries) CreateIssue(ctx context.Context, arg CreateIssueParams) (Issue
 		arg.Description,
 		arg.CreatedBy,
 		arg.Projects,
+		arg.Labels,
 		arg.OriginalDescription,
 		arg.SourceURL,
 	)
@@ -79,6 +81,7 @@ func (q *Queries) CreateIssue(ctx context.Context, arg CreateIssueParams) (Issue
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
@@ -98,7 +101,7 @@ func (q *Queries) DeleteIssue(ctx context.Context, id int64) (int64, error) {
 }
 
 const getIssue = `-- name: GetIssue :one
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 FROM issues
 WHERE id = $1
 `
@@ -119,12 +122,13 @@ func (q *Queries) GetIssue(ctx context.Context, id int64) (Issue, error) {
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
 
 const getIssueByShareCode = `-- name: GetIssueByShareCode :one
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 FROM issues
 WHERE share_code = $1
 `
@@ -145,12 +149,13 @@ func (q *Queries) GetIssueByShareCode(ctx context.Context, shareCode *string) (I
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
 
 const listIssues = `-- name: ListIssues :many
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 FROM issues
 WHERE $1::TEXT IS NULL
    OR status = $1
@@ -179,10 +184,40 @@ func (q *Queries) ListIssues(ctx context.Context, status *string) ([]Issue, erro
 			&i.Projects,
 			&i.OriginalDescription,
 			&i.SourceURL,
+			&i.Labels,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLabels = `-- name: ListLabels :many
+SELECT label::TEXT AS label
+FROM issues,
+     unnest(labels) AS label
+GROUP BY label
+ORDER BY count(*) DESC, label
+`
+
+// The labels issues have, the most used first.
+func (q *Queries) ListLabels(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLabels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var label string
+		if err := rows.Scan(&label); err != nil {
+			return nil, err
+		}
+		items = append(items, label)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -226,7 +261,7 @@ SET description          = original_description,
     updated_at           = now()
 WHERE id = $1
   AND original_description IS NOT NULL
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 func (q *Queries) RestoreIssueDescription(ctx context.Context, id int64) (Issue, error) {
@@ -245,6 +280,7 @@ func (q *Queries) RestoreIssueDescription(ctx context.Context, id int64) (Issue,
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
@@ -294,7 +330,7 @@ UPDATE issues
 SET projects   = coalesce($2::TEXT[], '{}'),
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 type SetIssueProjectsParams struct {
@@ -318,6 +354,7 @@ func (q *Queries) SetIssueProjects(ctx context.Context, arg SetIssueProjectsPara
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
@@ -326,7 +363,7 @@ const setIssueShareCode = `-- name: SetIssueShareCode :one
 UPDATE issues
 SET share_code = $2
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 type SetIssueShareCodeParams struct {
@@ -350,6 +387,7 @@ func (q *Queries) SetIssueShareCode(ctx context.Context, arg SetIssueShareCodePa
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
@@ -363,7 +401,7 @@ SET status     = $2,
                      ELSE now() END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 type SetIssueStatusParams struct {
@@ -387,28 +425,43 @@ func (q *Queries) SetIssueStatus(ctx context.Context, arg SetIssueStatusParams) 
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
 
 const touchUpIssue = `-- name: TouchUpIssue :one
 UPDATE issues
-SET description          = $2,
-    original_description = coalesce(original_description, $3::TEXT),
+SET title                = $2,
+    description          = $3,
+    projects             = $4::TEXT[],
+    labels               = $5::TEXT[],
+    original_description = CASE
+                               WHEN description = $3 THEN original_description
+                               ELSE coalesce(original_description, description) END,
     updated_at           = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 type TouchUpIssueParams struct {
 	ID          int64
+	Title       string
 	Description string
-	Original    string
+	Projects    []string
+	Labels      []string
 }
 
-// The description the AI touched up. The first description as it was written stays the original.
+// The title, description, projects and labels the AI touched up. The first description as it was written stays the
+// original.
 func (q *Queries) TouchUpIssue(ctx context.Context, arg TouchUpIssueParams) (Issue, error) {
-	row := q.db.QueryRow(ctx, touchUpIssue, arg.ID, arg.Description, arg.Original)
+	row := q.db.QueryRow(ctx, touchUpIssue,
+		arg.ID,
+		arg.Title,
+		arg.Description,
+		arg.Projects,
+		arg.Labels,
+	)
 	var i Issue
 	err := row.Scan(
 		&i.ID,
@@ -423,6 +476,7 @@ func (q *Queries) TouchUpIssue(ctx context.Context, arg TouchUpIssueParams) (Iss
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }
@@ -432,15 +486,16 @@ UPDATE issues
 SET title       = $2,
     description = $3,
     status      = $4,
-    -- Projects stay as they are when they aren't given.
+    -- Projects and labels stay as they are when they aren't given.
     projects    = coalesce($5::TEXT[], projects),
+    labels      = coalesce($6::TEXT[], labels),
     closed_at   = CASE
                       WHEN $4 <> 'closed' THEN NULL
                       WHEN status = 'closed' THEN closed_at
                       ELSE now() END,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
 `
 
 type UpdateIssueParams struct {
@@ -449,6 +504,7 @@ type UpdateIssueParams struct {
 	Description string
 	Status      string
 	Projects    []string
+	Labels      []string
 }
 
 func (q *Queries) UpdateIssue(ctx context.Context, arg UpdateIssueParams) (Issue, error) {
@@ -458,6 +514,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg UpdateIssueParams) (Issue
 		arg.Description,
 		arg.Status,
 		arg.Projects,
+		arg.Labels,
 	)
 	var i Issue
 	err := row.Scan(
@@ -473,6 +530,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg UpdateIssueParams) (Issue
 		&i.Projects,
 		&i.OriginalDescription,
 		&i.SourceURL,
+		&i.Labels,
 	)
 	return i, err
 }

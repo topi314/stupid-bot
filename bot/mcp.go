@@ -35,7 +35,7 @@ import (
 func (b *Bot) mcpHandler() http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "stupid-bot", Title: "stupid-bot", Version: version.Version}, &mcp.ServerOptions{
 		Instructions: "stupid-bot is a Discord bot with notes and a little issue tracker. Notes are saved texts sent with /note in " +
-			"Discord. Issues have a title, a description, a status (open, in_progress, closed), projects (free-form tags, see list_projects), comments and files. Text uses " +
+			"Discord. Issues have a title, a description, a status (open, in_progress, closed), projects (what it belongs to, like an app) and labels (what kind of issue it is, like bug), both free-form tags that list_projects lists, comments and files. Text uses " +
 			"Discord markdown, <:name:id> custom emojis and <@id>/<#id> mentions.\n\n" +
 			"When asked to work on an issue, which can be given by its number or a link to it: read it with get_issue, " +
 			"including its comments and files (get_attachment), and mark it in_progress with update_issue. Keep the issue " +
@@ -128,6 +128,7 @@ type mcpIssue struct {
 	Title       string   `json:"title"`
 	Status      string   `json:"status"`
 	Projects    []string `json:"projects"`
+	Labels      []string `json:"labels"`
 	Description string   `json:"description,omitempty"`
 	// OriginalDescription is set when the AI touched up the description on the website or in Discord.
 	OriginalDescription string     `json:"original_description,omitempty"`
@@ -174,6 +175,7 @@ func (b *Bot) mcpIssue(issue dbsqlc.Issue, names names, comments int64, attachme
 		Title:       issue.Title,
 		Status:      issue.Status,
 		Projects:    issue.Projects,
+		Labels:      issue.Labels,
 		Description: issue.Description,
 		CreatedBy:   b.person(names, issue.CreatedBy),
 		CreatedAt:   formatTime(issue.CreatedAt),
@@ -230,12 +232,14 @@ type listIssuesInput struct {
 	Status  string `json:"status,omitempty" jsonschema:"open, in_progress, closed, active (open and in progress, the default) or all"`
 	Query   string `json:"query,omitempty" jsonschema:"Only issues whose title or description contains this, ignoring case"`
 	Project string `json:"project,omitempty" jsonschema:"Only issues in this project, ignoring case"`
+	Label   string `json:"label,omitempty" jsonschema:"Only issues with this label, ignoring case"`
 }
 
 type createIssueInput struct {
 	Title       string   `json:"title" jsonschema:"What the issue is about, at most 200 characters"`
 	Description string   `json:"description,omitempty" jsonschema:"More details, Discord markdown works"`
 	Projects    []string `json:"projects,omitempty" jsonschema:"Projects the issue belongs to, reuse the ones list_projects returns when they fit"`
+	Labels      []string `json:"labels,omitempty" jsonschema:"What kind of issue it is, like bug or feature, reuse the labels list_projects returns when they fit"`
 }
 
 type updateIssueInput struct {
@@ -244,6 +248,7 @@ type updateIssueInput struct {
 	Description *string   `json:"description,omitempty" jsonschema:"A new description, left as it is when not given"`
 	Status      *string   `json:"status,omitempty" jsonschema:"open, in_progress or closed, left as it is when not given"`
 	Projects    *[]string `json:"projects,omitempty" jsonschema:"The issue's projects, replacing the ones it has, left as they are when not given"`
+	Labels      *[]string `json:"labels,omitempty" jsonschema:"The issue's labels, replacing the ones it has, left as they are when not given"`
 }
 
 type commentInput struct {
@@ -294,7 +299,7 @@ func (b *Bot) addMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_note", Description: "Deletes a note and its attachments for good.", Annotations: destructive}, b.toolDeleteNote)
 
 	mcp.AddTool(server, &mcp.Tool{Name: "list_issues", Description: "Lists issues, the ones still to do by default, in progress first.", Annotations: readOnly}, b.toolListIssues)
-	mcp.AddTool(server, &mcp.Tool{Name: "list_projects", Description: "Lists the projects issues are in, the most used first.", Annotations: readOnly}, b.toolListProjects)
+	mcp.AddTool(server, &mcp.Tool{Name: "list_projects", Description: "Lists the projects and labels issues have, the most used first.", Annotations: readOnly}, b.toolListProjects)
 	mcp.AddTool(server, &mcp.Tool{Name: "get_issue", Description: "Gets one issue by its number or a link to it, with its whole description, projects, attachments and comments with theirs.", Annotations: readOnly}, b.toolGetIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "create_issue", Description: "Creates an issue.", Annotations: changes}, b.toolCreateIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "update_issue", Description: "Changes an issue's title, description or status. Closing it means setting the status to closed.", Annotations: changes}, b.toolUpdateIssue)
@@ -587,6 +592,7 @@ func (b *Bot) toolListIssues(ctx context.Context, _ *mcp.CallToolRequest, in lis
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Query))
 	project := strings.TrimPrefix(strings.TrimSpace(in.Project), "#")
+	label := strings.TrimPrefix(strings.TrimSpace(in.Label), "#")
 	var list []dbsqlc.Issue
 	for _, issue := range all {
 		if (status == "active" && issue.Status == issues.StatusClosed) || (status != "active" && status != "all" && issue.Status != status) {
@@ -596,6 +602,9 @@ func (b *Bot) toolListIssues(ctx context.Context, _ *mcp.CallToolRequest, in lis
 			continue
 		}
 		if project != "" && !slices.ContainsFunc(issue.Projects, func(p string) bool { return strings.EqualFold(p, project) }) {
+			continue
+		}
+		if label != "" && !slices.ContainsFunc(issue.Labels, func(l string) bool { return strings.EqualFold(l, label) }) {
 			continue
 		}
 		list = append(list, issue)
@@ -692,7 +701,11 @@ func (b *Bot) toolListProjects(ctx context.Context, _ *mcp.CallToolRequest, _ em
 	if err != nil {
 		return nil, nil, err
 	}
-	return jsonResult(map[string]any{"projects": projects})
+	labels, err := b.Database.ListLabels(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return jsonResult(map[string]any{"projects": projects, "labels": labels})
 }
 
 func (b *Bot) toolGetIssue(ctx context.Context, _ *mcp.CallToolRequest, in getIssueInput) (*mcp.CallToolResult, any, error) {
@@ -765,7 +778,8 @@ func (b *Bot) toolCreateIssue(ctx context.Context, _ *mcp.CallToolRequest, in cr
 		Title:       title,
 		Description: description,
 		CreatedBy:   int64(mcpUser(ctx)),
-		Projects:    issues.CleanProjects(in.Projects),
+		Projects:    issues.CleanTags(in.Projects),
+		Labels:      issues.CleanTags(in.Labels),
 	})
 	if err == nil {
 		b.NotifyNewIssue(issue, mcpActor(ctx))
@@ -801,11 +815,14 @@ func (b *Bot) toolUpdateIssue(ctx context.Context, _ *mcp.CallToolRequest, in up
 	if msg != "" {
 		return toolError("%s", msg)
 	}
-	var projects []string
+	var projects, labels []string
 	if in.Projects != nil {
-		projects = issues.CleanProjects(*in.Projects)
+		projects = issues.CleanTags(*in.Projects)
 	}
-	updated, err := b.Database.UpdateIssue(ctx, dbsqlc.UpdateIssueParams{ID: in.ID, Title: title, Description: description, Status: status, Projects: projects})
+	if in.Labels != nil {
+		labels = issues.CleanTags(*in.Labels)
+	}
+	updated, err := b.Database.UpdateIssue(ctx, dbsqlc.UpdateIssueParams{ID: in.ID, Title: title, Description: description, Status: status, Projects: projects, Labels: labels})
 	if err != nil {
 		return nil, nil, err
 	}

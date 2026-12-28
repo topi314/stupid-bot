@@ -56,12 +56,9 @@ func New(b *bot.Bot) handler.Router {
 		r.ButtonComponent("/", c.issueReplyButton)
 		r.Modal("/send", c.issueReplyModal)
 	})
-	r.Route("/issue-suggestion", func(r handler.Router) {
-		r.ButtonComponent("/{issue_id}", c.issueSuggestButton)
-		r.ButtonComponent("/{issue_id}/apply", c.issueSuggestApplyButton)
-		r.ButtonComponent("/{issue_id}/dismiss", c.issueSuggestDismissButton)
-		r.ButtonComponent("/{issue_id}/touch-up", c.issueTouchUpButton)
-		r.ButtonComponent("/{issue_id}/restore", c.issueRestoreButton)
+	r.Route("/issue-ai/{issue_id}", func(r handler.Router) {
+		r.ButtonComponent("/touch-up", c.issueTouchUpButton)
+		r.ButtonComponent("/restore", c.issueRestoreButton)
 	})
 	r.Route("/add-to-issue", func(r handler.Router) {
 		r.MessageCommand("/", c.addToIssueCommand)
@@ -69,9 +66,9 @@ func New(b *bot.Bot) handler.Router {
 	})
 	r.Route("/issues", func(r handler.Router) {
 		r.SlashCommand("/create", c.issueCreateCommand)
-		r.Autocomplete("/create", c.projectAutocomplete)
+		r.Autocomplete("/create", c.tagAutocomplete)
 		r.SlashCommand("/list", c.issueListCommand)
-		r.Autocomplete("/list", c.projectAutocomplete)
+		r.Autocomplete("/list", c.tagAutocomplete)
 		r.SlashCommand("/show", c.issueShowCommand)
 		r.SlashCommand("/close", c.issueCloseCommand)
 		r.SlashCommand("/reopen", c.issueReopenCommand)

@@ -13,6 +13,7 @@ const title = ref("");
 const description = ref("");
 const status = ref<IssueStatus>("open");
 const projects = ref<string[]>([]);
+const labels = ref<string[]>([]);
 const files = ref<File[]>([]);
 // A new issue may leave its title empty: the AI names it, or its description's first line does.
 const valid = computed(
@@ -28,26 +29,19 @@ watch(open, (isOpen) => {
     description.value = props.issue?.description ?? "";
     status.value = props.issue?.status ?? "open";
     projects.value = [...(props.issue?.projects ?? [])];
+    labels.value = [...(props.issue?.labels ?? [])];
     files.value = [];
     refreshProjects();
   }
 });
 
-const { projects: knownProjects, suggestions, refresh: refreshProjects, suggest, suggesting } = useProjects();
-// The picker offers the projects issues have, and the ones this issue has even when they are new.
+const { projects: knownProjects, labels: knownLabels, ai, refresh: refreshProjects } = useProjects();
+// The pickers offer the projects and labels issues have, and the ones this issue has even when they are new.
 const projectItems = computed(() => [...new Set([...knownProjects.value, ...projects.value])]);
-
-// suggestFromAI fills in the AI's title and projects, which are only saved with the issue.
-async function suggestFromAI() {
-  const suggestion = await suggest(title.value, description.value);
-  if (suggestion) {
-    title.value = suggestion.title;
-    projects.value = suggestion.projects;
-  }
-}
+const labelItems = computed(() => [...new Set([...knownLabels.value, ...labels.value])]);
 
 async function save() {
-  const body = { title: title.value.trim(), description: description.value, status: status.value, projects: projects.value };
+  const body = { title: title.value.trim(), description: description.value, status: status.value, projects: projects.value, labels: labels.value };
   const issue = props.issue
     ? await run(() => $fetch<Issue>(`/api/issues/${props.issue!.id}`, { method: "PATCH", body }))
     : await run(() => $fetch<CreatedIssue>("/api/issues", { method: "POST", body }));
@@ -81,34 +75,54 @@ async function save() {
             class="w-full"
             :maxlength="200"
             autofocus
-            :placeholder="issue ? undefined : suggestions ? 'Leave empty and the AI names it' : 'Leave empty to use the first line'"
+            :placeholder="issue ? undefined : ai ? 'Leave empty and the AI names it' : 'Leave empty to use the first line'"
           />
         </UFormField>
         <UFormField
           label="Description"
           :hint="`${description.length}/4000`"
-          :description="!issue && suggestions ? 'Discord markdown works. The AI touches it up, the original is kept.' : 'Discord markdown works.'"
+          :description="!issue && ai ? 'Discord markdown works. The AI touches it up, the original is kept.' : 'Discord markdown works.'"
         >
           <UTextarea v-model="description" class="w-full" :rows="6" autoresize :maxlength="4000" />
         </UFormField>
-        <UFormField label="Projects" description="Pick projects or type a new one.">
-          <UInputMenu
-            v-model="projects"
-            :items="projectItems"
-            multiple
-            create-item
-            placeholder="Add projects"
-            icon="i-lucide-tag"
-            class="w-full"
-            @create="(project: string) => (projects = addProject(projects, project))"
-          >
-            <template #tags-item-text="{ item }">
-              <span class="inline-flex items-center gap-1.5" :style="projectStyle(String(item))">
-                <span class="project-badge-dot size-1.5 shrink-0 rounded-full" />{{ item }}
-              </span>
-            </template>
-          </UInputMenu>
-        </UFormField>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Projects" description="Pick projects or type a new one.">
+            <UInputMenu
+              v-model="projects"
+              :items="projectItems"
+              multiple
+              create-item
+              placeholder="Add projects"
+              icon="i-lucide-tag"
+              class="w-full"
+              @create="(project: string) => (projects = addTag(projects, project))"
+            >
+              <template #tags-item-text="{ item }">
+                <span class="inline-flex items-center gap-1.5" :style="projectStyle(String(item))">
+                  <span class="project-badge-dot size-1.5 shrink-0 rounded-full" />{{ item }}
+                </span>
+              </template>
+            </UInputMenu>
+          </UFormField>
+          <UFormField label="Labels" description="What kind of issue it is, like bug or feature.">
+            <UInputMenu
+              v-model="labels"
+              :items="labelItems"
+              multiple
+              create-item
+              placeholder="Add labels"
+              icon="i-lucide-shapes"
+              class="w-full"
+              @create="(label: string) => (labels = addTag(labels, label))"
+            >
+              <template #tags-item-text="{ item }">
+                <span class="inline-flex items-center gap-1.5" :style="projectStyle(String(item))">
+                  <span class="project-badge-dot size-1.5 shrink-0 rounded-full" />{{ item }}
+                </span>
+              </template>
+            </UInputMenu>
+          </UFormField>
+        </div>
         <UFormField v-if="issue" label="Status">
           <USelect v-model="status" :items="issueStatuses.map((s) => ({ label: s.label, value: s.value }))" class="w-full" />
         </UFormField>
@@ -118,22 +132,9 @@ async function save() {
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full items-center gap-2">
-        <UButton
-          v-if="suggestions"
-          icon="i-lucide-sparkles"
-          label="Suggest"
-          color="neutral"
-          variant="subtle"
-          title="Let the AI suggest the title and projects from what you wrote"
-          :loading="suggesting"
-          :disabled="pending || (!title.trim() && !description.trim())"
-          @click="suggestFromAI"
-        />
-        <div class="ms-auto flex gap-2">
-          <UButton label="Cancel" color="neutral" variant="ghost" @click="open = false" />
-          <UButton :label="issue ? 'Save' : 'Create'" :loading="pending" :disabled="!valid || suggesting" @click="save" />
-        </div>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancel" color="neutral" variant="ghost" @click="open = false" />
+        <UButton :label="issue ? 'Save' : 'Create'" :loading="pending" :disabled="!valid" @click="save" />
       </div>
     </template>
   </UModal>
