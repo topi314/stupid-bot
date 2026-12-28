@@ -22,6 +22,8 @@ const editingDescription = ref(false);
 const titleDraft = ref("");
 const descriptionDraft = ref("");
 const descriptionTab = ref("write");
+// The description as it was written, when the AI touched it up.
+const showOriginal = ref(false);
 
 function editTitle() {
   titleDraft.value = issue.value?.title ?? "";
@@ -36,12 +38,17 @@ function editDescription() {
 
 const { run, pending: saving } = useApiAction();
 
-async function save(changes: { title?: string; description?: string }): Promise<boolean> {
+async function save(changes: { title?: string; description?: string; projects?: string[] }): Promise<boolean> {
   const current = issue.value;
   if (!current) {
     return false;
   }
-  const body = { title: changes.title ?? current.title, description: changes.description ?? current.description, status: current.status };
+  const body = {
+    title: changes.title ?? current.title,
+    description: changes.description ?? current.description,
+    status: current.status,
+    projects: changes.projects ?? current.projects,
+  };
   const updated = await run(() => $fetch<Issue>(`/api/issues/${current.id}`, { method: "PATCH", body }));
   if (updated) {
     replace(updated);
@@ -58,6 +65,76 @@ async function saveTitle() {
 async function saveDescription() {
   if (await save({ description: descriptionDraft.value })) {
     editingDescription.value = false;
+  }
+}
+
+// Projects are edited in place too.
+const editingProjects = ref(false);
+const projectsDraft = ref<string[]>([]);
+const { projects: knownProjects, suggestions, refresh: refreshProjects, suggest, suggesting } = useProjects();
+const projectItems = computed(() => [...new Set([...knownProjects.value, ...projectsDraft.value])]);
+
+function editProjects() {
+  projectsDraft.value = [...(issue.value?.projects ?? [])];
+  editingProjects.value = true;
+}
+
+async function saveProjects() {
+  if (await save({ projects: projectsDraft.value })) {
+    editingProjects.value = false;
+    refreshProjects();
+  }
+}
+
+// touchUp lets the AI touch up the description right away. The original is kept, restoreOriginal puts it back.
+const { run: runAI, pending: touchingUp } = useApiAction();
+async function touchUp() {
+  const current = issue.value;
+  if (!current) {
+    return;
+  }
+  const updated = await runAI(() => $fetch<Issue & { changed: boolean }>(`/api/issues/${current.id}/touch-up`, { method: "POST" }));
+  if (updated) {
+    replace(updated);
+    useToast().add({
+      title: updated.changed ? "Description touched up" : "Nothing to touch up",
+      description: updated.changed ? "The original text is kept below the description." : "The AI found the description fine as it is.",
+      color: "success",
+      icon: "i-lucide-sparkles",
+    });
+  }
+}
+
+async function restoreOriginal() {
+  const current = issue.value;
+  if (!current) {
+    return;
+  }
+  const updated = await runAI(
+    () => $fetch<Issue>(`/api/issues/${current.id}/restore-description`, { method: "POST" }),
+    "The original text is back",
+  );
+  if (updated) {
+    replace(updated);
+    showOriginal.value = false;
+  }
+}
+
+// suggestFromAI opens the title and projects for editing with the AI's suggestion, nothing is saved until then.
+async function suggestFromAI() {
+  const current = issue.value;
+  if (!current) {
+    return;
+  }
+  const suggestion = await suggest(current.title, current.description);
+  if (!suggestion) {
+    return;
+  }
+  projectsDraft.value = suggestion.projects;
+  editingProjects.value = true;
+  if (suggestion.title !== current.title) {
+    titleDraft.value = suggestion.title;
+    editingTitle.value = true;
   }
 }
 
@@ -142,11 +219,64 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
               <span>Opened {{ formatDate(issue.created_at) }}</span>
               <span>· Updated {{ formatDate(issue.updated_at) }}</span>
               <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
+              <a v-if="issue.source_url" :href="issue.source_url" target="_blank" rel="noopener" class="flex items-center gap-1 hover:text-default" @click.stop
+                ><UIcon name="i-lucide-message-square-share" />From a Discord message</a
+              >
               <span v-if="issue.created_by" class="flex items-center gap-1">
                 <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
                 <UIcon v-else name="i-lucide-user" />
                 {{ userLabel(names, issue.created_by) }}
               </span>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              <template v-if="editingProjects">
+                <UInputMenu
+                  v-model="projectsDraft"
+                  :items="projectItems"
+                  multiple
+                  create-item
+                  autofocus
+                  placeholder="Add projects"
+                  icon="i-lucide-tag"
+                  size="sm"
+                  class="min-w-56 flex-1"
+                  @create="(project: string) => (projectsDraft = addProject(projectsDraft, project))"
+                >
+                  <template #tags-item-text="{ item }">
+                    <span class="inline-flex items-center gap-1.5" :style="projectStyle(String(item))">
+                      <span class="project-badge-dot size-1.5 shrink-0 rounded-full" />{{ item }}
+                    </span>
+                  </template>
+                </UInputMenu>
+                <UButton label="Save" size="sm" :loading="saving" @click="saveProjects" />
+                <UButton label="Cancel" size="sm" color="neutral" variant="ghost" @click="editingProjects = false" />
+              </template>
+              <template v-else>
+                <NuxtLink v-for="p in issue.projects" :key="p" :to="{ path: '/issues', query: { project: p } }" :title="`Issues in ${p}`">
+                  <ProjectBadge :project="p" />
+                </NuxtLink>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="issue.projects?.length ? 'i-lucide-pencil' : 'i-lucide-tag'"
+                  :label="issue.projects?.length ? undefined : 'Add projects'"
+                  aria-label="Edit the projects"
+                  title="Edit the projects"
+                  @click="editProjects"
+                />
+              </template>
+              <UButton
+                v-if="suggestions"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-sparkles"
+                label="Suggest"
+                title="Let the AI suggest the title and projects, you can change them before saving"
+                :loading="suggesting"
+                @click="suggestFromAI"
+              />
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-1">
@@ -203,16 +333,52 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
         <div v-else class="group relative">
           <DiscordText v-if="issue.description" :text="issue.description" :names="names" class="pe-10 text-sm" />
           <p v-else class="text-sm text-dimmed">No description.</p>
+          <div class="absolute end-0 top-0 flex flex-col gap-1">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-pencil"
+              aria-label="Edit the description"
+              title="Edit the description"
+              @click="editDescription"
+            />
+            <UButton
+              v-if="suggestions && issue.description.trim()"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-sparkles"
+              aria-label="Touch up the description"
+              title="Let the AI touch up the description, the original is kept"
+              :loading="touchingUp"
+              @click="touchUp"
+            />
+          </div>
+        </div>
+        <div v-if="issue.original_description !== null && !editingDescription">
           <UButton
             size="xs"
             color="neutral"
-            variant="ghost"
-            icon="i-lucide-pencil"
-            aria-label="Edit the description"
-            title="Edit the description"
-            class="absolute end-0 top-0"
-            @click="editDescription"
+            variant="link"
+            class="px-0"
+            :icon="showOriginal ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+            :label="showOriginal ? 'Hide the original text' : 'The AI touched this up, show the original text'"
+            @click="showOriginal = !showOriginal"
           />
+          <div v-if="showOriginal" class="mt-2 space-y-2 rounded-md border border-dashed border-default p-3">
+            <DiscordText v-if="issue.original_description" :text="issue.original_description" :names="names" class="text-sm text-muted" />
+            <p v-else class="text-sm text-dimmed">It had no description.</p>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="subtle"
+              icon="i-lucide-undo-2"
+              label="Restore the original text"
+              :loading="touchingUp"
+              @click="restoreOriginal"
+            />
+          </div>
         </div>
         <AttachmentList :attachments="issue.attachments ?? []" />
         <div>

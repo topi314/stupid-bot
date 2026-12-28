@@ -1,13 +1,20 @@
 package bot
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -28,8 +35,13 @@ import (
 func (b *Bot) mcpHandler() http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "stupid-bot", Title: "stupid-bot", Version: version.Version}, &mcp.ServerOptions{
 		Instructions: "stupid-bot is a Discord bot with notes and a little issue tracker. Notes are saved texts sent with /note in " +
-			"Discord. Issues have a title, a description, a status (open, in_progress, closed), comments and files. Text uses " +
-			"Discord markdown, <:name:id> custom emojis and <@id>/<#id> mentions.",
+			"Discord. Issues have a title, a description, a status (open, in_progress, closed), projects (free-form tags, see list_projects), comments and files. Text uses " +
+			"Discord markdown, <:name:id> custom emojis and <@id>/<#id> mentions.\n\n" +
+			"When asked to work on an issue, which can be given by its number or a link to it: read it with get_issue, " +
+			"including its comments and files (get_attachment), and mark it in_progress with update_issue. Keep the issue " +
+			"up to date with comment_on_issue, which can attach files like screenshots, logs or patches. When something is " +
+			"unclear, ask in a comment and stop: the answer comes as a comment, which get_issue shows. When done, comment " +
+			"what was done and close it by setting the status to closed.",
 	})
 	b.addMCPTools(server)
 
@@ -102,24 +114,31 @@ type mcpNote struct {
 }
 
 type mcpComment struct {
-	ID          int64           `json:"id"`
-	Content     string          `json:"content"`
+	ID      int64  `json:"id"`
+	Content string `json:"content"`
+	// SourceURL is the Discord message the comment was made from.
+	SourceURL   string          `json:"source_url,omitempty"`
 	Author      string          `json:"author"`
 	CreatedAt   string          `json:"created_at"`
 	Attachments []mcpAttachment `json:"attachments,omitempty"`
 }
 
 type mcpIssue struct {
-	ID          int64           `json:"id"`
-	Title       string          `json:"title"`
-	Status      string          `json:"status"`
-	Description string          `json:"description,omitempty"`
-	CreatedBy   *mcpPerson      `json:"created_by,omitempty"`
-	CreatedAt   string          `json:"created_at"`
-	UpdatedAt   string          `json:"updated_at"`
-	ClosedAt    string          `json:"closed_at,omitempty"`
-	URL         string          `json:"url,omitempty"`
-	ShareURL    string          `json:"share_url,omitempty"`
+	ID          int64    `json:"id"`
+	Title       string   `json:"title"`
+	Status      string   `json:"status"`
+	Projects    []string `json:"projects"`
+	Description string   `json:"description,omitempty"`
+	// OriginalDescription is set when the AI touched up the description on the website or in Discord.
+	OriginalDescription string     `json:"original_description,omitempty"`
+	CreatedBy           *mcpPerson `json:"created_by,omitempty"`
+	CreatedAt           string     `json:"created_at"`
+	UpdatedAt           string     `json:"updated_at"`
+	ClosedAt            string     `json:"closed_at,omitempty"`
+	URL                 string     `json:"url,omitempty"`
+	ShareURL            string     `json:"share_url,omitempty"`
+	// SourceURL is the Discord message the issue was made from.
+	SourceURL   string          `json:"source_url,omitempty"`
 	Comments    int64           `json:"comment_count"`
 	Attachments []mcpAttachment `json:"attachments,omitempty"`
 }
@@ -154,6 +173,7 @@ func (b *Bot) mcpIssue(issue dbsqlc.Issue, names names, comments int64, attachme
 		ID:          issue.ID,
 		Title:       issue.Title,
 		Status:      issue.Status,
+		Projects:    issue.Projects,
 		Description: issue.Description,
 		CreatedBy:   b.person(names, issue.CreatedBy),
 		CreatedAt:   formatTime(issue.CreatedAt),
@@ -161,6 +181,12 @@ func (b *Bot) mcpIssue(issue dbsqlc.Issue, names names, comments int64, attachme
 		ClosedAt:    formatTime(issue.ClosedAt),
 		Comments:    comments,
 		Attachments: mcpAttachments(attachments),
+	}
+	if issue.OriginalDescription != nil {
+		out.OriginalDescription = *issue.OriginalDescription
+	}
+	if issue.SourceURL != nil {
+		out.SourceURL = *issue.SourceURL
 	}
 	if base := b.publicBase(); base != "" {
 		out.URL = fmt.Sprintf("%s/issues/%d", base, issue.ID)
@@ -201,25 +227,41 @@ type idInput struct {
 }
 
 type listIssuesInput struct {
-	Status string `json:"status,omitempty" jsonschema:"open, in_progress, closed, active (open and in progress, the default) or all"`
-	Query  string `json:"query,omitempty" jsonschema:"Only issues whose title or description contains this, ignoring case"`
+	Status  string `json:"status,omitempty" jsonschema:"open, in_progress, closed, active (open and in progress, the default) or all"`
+	Query   string `json:"query,omitempty" jsonschema:"Only issues whose title or description contains this, ignoring case"`
+	Project string `json:"project,omitempty" jsonschema:"Only issues in this project, ignoring case"`
 }
 
 type createIssueInput struct {
-	Title       string `json:"title" jsonschema:"What the issue is about, at most 200 characters"`
-	Description string `json:"description,omitempty" jsonschema:"More details, Discord markdown works"`
+	Title       string   `json:"title" jsonschema:"What the issue is about, at most 200 characters"`
+	Description string   `json:"description,omitempty" jsonschema:"More details, Discord markdown works"`
+	Projects    []string `json:"projects,omitempty" jsonschema:"Projects the issue belongs to, reuse the ones list_projects returns when they fit"`
 }
 
 type updateIssueInput struct {
-	ID          int64   `json:"id" jsonschema:"The issue's number"`
-	Title       *string `json:"title,omitempty" jsonschema:"A new title, left as it is when not given"`
-	Description *string `json:"description,omitempty" jsonschema:"A new description, left as it is when not given"`
-	Status      *string `json:"status,omitempty" jsonschema:"open, in_progress or closed, left as it is when not given"`
+	ID          int64     `json:"id" jsonschema:"The issue's number"`
+	Title       *string   `json:"title,omitempty" jsonschema:"A new title, left as it is when not given"`
+	Description *string   `json:"description,omitempty" jsonschema:"A new description, left as it is when not given"`
+	Status      *string   `json:"status,omitempty" jsonschema:"open, in_progress or closed, left as it is when not given"`
+	Projects    *[]string `json:"projects,omitempty" jsonschema:"The issue's projects, replacing the ones it has, left as they are when not given"`
 }
 
 type commentInput struct {
-	ID      int64  `json:"id" jsonschema:"The issue's number"`
-	Content string `json:"content" jsonschema:"The comment, Discord markdown works"`
+	ID      int64          `json:"id" jsonschema:"The issue's number"`
+	Content string         `json:"content,omitempty" jsonschema:"The comment, Discord markdown works. Can be left out when it has files"`
+	Files   []mcpFileInput `json:"files,omitempty" jsonschema:"Files to attach to the comment, at most 10"`
+}
+
+type mcpFileInput struct {
+	Filename    string `json:"filename" jsonschema:"The file's name, like screenshot.png or fix.patch"`
+	ContentType string `json:"content_type,omitempty" jsonschema:"The file's MIME type, guessed from its name when left out"`
+	Text        string `json:"text,omitempty" jsonschema:"The file's content, for text files"`
+	Base64      string `json:"base64,omitempty" jsonschema:"The file's content in base64, for other files"`
+}
+
+type getIssueInput struct {
+	ID    int64  `json:"id,omitempty" jsonschema:"The issue's number"`
+	Issue string `json:"issue,omitempty" jsonschema:"The issue's number like 12 or #12, or a link to it on the website or its share link, when id isn't given"`
 }
 
 type deleteCommentInput struct {
@@ -252,15 +294,27 @@ func (b *Bot) addMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_note", Description: "Deletes a note and its attachments for good.", Annotations: destructive}, b.toolDeleteNote)
 
 	mcp.AddTool(server, &mcp.Tool{Name: "list_issues", Description: "Lists issues, the ones still to do by default, in progress first.", Annotations: readOnly}, b.toolListIssues)
-	mcp.AddTool(server, &mcp.Tool{Name: "get_issue", Description: "Gets one issue with its description, attachments and comments.", Annotations: readOnly}, b.toolGetIssue)
+	mcp.AddTool(server, &mcp.Tool{Name: "list_projects", Description: "Lists the projects issues are in, the most used first.", Annotations: readOnly}, b.toolListProjects)
+	mcp.AddTool(server, &mcp.Tool{Name: "get_issue", Description: "Gets one issue by its number or a link to it, with its whole description, projects, attachments and comments with theirs.", Annotations: readOnly}, b.toolGetIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "create_issue", Description: "Creates an issue.", Annotations: changes}, b.toolCreateIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "update_issue", Description: "Changes an issue's title, description or status. Closing it means setting the status to closed.", Annotations: changes}, b.toolUpdateIssue)
-	mcp.AddTool(server, &mcp.Tool{Name: "comment_on_issue", Description: "Adds a comment to an issue.", Annotations: changes}, b.toolComment)
+	mcp.AddTool(server, &mcp.Tool{Name: "comment_on_issue", Description: "Adds a comment to an issue, with files when needed.", Annotations: changes}, b.toolComment)
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_comment", Description: "Deletes a comment of an issue and its attachments for good.", Annotations: destructive}, b.toolDeleteComment)
 	mcp.AddTool(server, &mcp.Tool{Name: "share_issue", Description: "Shares an issue with a link anyone can open without logging in, where they can read and comment on it, or turns the link off.", Annotations: changes}, b.toolShareIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_issue", Description: "Deletes an issue with its comments and attachments for good. Closing it keeps it around instead.", Annotations: destructive}, b.toolDeleteIssue)
 
-	mcp.AddTool(server, &mcp.Tool{Name: "get_attachment", Description: "Gets a file of a note, issue or comment by its key. Images come back as images and text files as text.", Annotations: readOnly}, b.toolGetAttachment)
+	mcp.AddTool(server, &mcp.Tool{Name: "get_attachment", Description: "Gets a file of a note, issue or comment by its key. Images come back as images, text files as text and other files as their data.", Annotations: readOnly}, b.toolGetAttachment)
+
+	server.AddPrompt(&mcp.Prompt{
+		Name:        "work_on_issue",
+		Title:       "Work on an issue",
+		Description: "Work on an issue of stupid-bot: read it, keep it up to date with comments, ask when something is unclear and close it when done.",
+		Arguments: []*mcp.PromptArgument{{
+			Name:        "issue",
+			Description: "The issue's number, like 12, or a link to it",
+			Required:    true,
+		}},
+	}, b.promptWorkOnIssue)
 }
 
 func (b *Bot) toolOverview(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, any, error) {
@@ -532,12 +586,16 @@ func (b *Bot) toolListIssues(ctx context.Context, _ *mcp.CallToolRequest, in lis
 		return nil, nil, err
 	}
 	query := strings.ToLower(strings.TrimSpace(in.Query))
+	project := strings.TrimPrefix(strings.TrimSpace(in.Project), "#")
 	var list []dbsqlc.Issue
 	for _, issue := range all {
 		if (status == "active" && issue.Status == issues.StatusClosed) || (status != "active" && status != "all" && issue.Status != status) {
 			continue
 		}
 		if query != "" && !strings.Contains(strings.ToLower(issue.Title), query) && !strings.Contains(strings.ToLower(issue.Description), query) {
+			continue
+		}
+		if project != "" && !slices.ContainsFunc(issue.Projects, func(p string) bool { return strings.EqualFold(p, project) }) {
 			continue
 		}
 		list = append(list, issue)
@@ -610,9 +668,17 @@ func (b *Bot) getIssueResult(ctx context.Context, id int64) (*mcp.CallToolResult
 				author = snowflake.ID(comment.AuthorID).String()
 			}
 		}
+		if comment.ViaBot {
+			author += " (bot)"
+		}
+		var source string
+		if comment.SourceURL != nil {
+			source = *comment.SourceURL
+		}
 		outComments[i] = mcpComment{
 			ID:          comment.ID,
 			Content:     comment.Content,
+			SourceURL:   source,
 			Author:      author,
 			CreatedAt:   formatTime(comment.CreatedAt),
 			Attachments: mcpAttachments(byComment[comment.ID]),
@@ -621,8 +687,73 @@ func (b *Bot) getIssueResult(ctx context.Context, id int64) (*mcp.CallToolResult
 	return jsonResult(map[string]any{"issue": out, "comments": outComments})
 }
 
-func (b *Bot) toolGetIssue(ctx context.Context, _ *mcp.CallToolRequest, in idInput) (*mcp.CallToolResult, any, error) {
-	return b.getIssueResult(ctx, in.ID)
+func (b *Bot) toolListProjects(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, any, error) {
+	projects, err := b.Database.ListProjects(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return jsonResult(map[string]any{"projects": projects})
+}
+
+func (b *Bot) toolGetIssue(ctx context.Context, _ *mcp.CallToolRequest, in getIssueInput) (*mcp.CallToolResult, any, error) {
+	id := in.ID
+	if id == 0 {
+		var msg string
+		var err error
+		if id, msg, err = b.issueIDFrom(ctx, in.Issue); msg != "" || err != nil {
+			if err != nil {
+				return nil, nil, err
+			}
+			return toolError("%s", msg)
+		}
+	}
+	return b.getIssueResult(ctx, id)
+}
+
+// issueIDFrom finds the issue someone means: its number like 12 or #12, a link to its page like
+// https://stupid.topi.lol/issues/12, or its share link. msg says what is wrong when it can't.
+func (b *Bot) issueIDFrom(ctx context.Context, ref string) (int64, string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return 0, "Give the issue's number or a link to it", nil
+	}
+	// Links can have a query or a fragment, like ?comment=3.
+	if i := strings.IndexAny(ref, "?#"); i > 0 {
+		ref = ref[:i]
+	}
+	ref = strings.TrimSuffix(ref, "/")
+	if _, code, ok := strings.Cut(ref, "/shared/issues/"); ok {
+		issue, err := b.Database.GetIssueByShareCode(ctx, &code)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, "That share link doesn't work anymore", nil
+		}
+		return issue.ID, "", err
+	}
+	if _, after, ok := strings.Cut(ref, "/issues/"); ok {
+		ref = after
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(ref, "#"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Sprintf("%q isn't an issue number or a link to an issue", ref), nil
+	}
+	return id, "", nil
+}
+
+func (b *Bot) promptWorkOnIssue(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+	ref := req.Params.Arguments["issue"]
+	return &mcp.GetPromptResult{
+		Description: "Work on issue " + ref,
+		Messages: []*mcp.PromptMessage{{
+			Role: "user",
+			Content: &mcp.TextContent{Text: fmt.Sprintf(`Work on the stupid-bot issue %s.
+
+1. Read it with get_issue: its description, its comments and their files. Look at files that matter with get_attachment.
+2. Mark it in_progress with update_issue, and say in a comment what you are going to do.
+3. Do the work. Comment on progress worth knowing about, and attach files like screenshots, logs or patches to the comments when they help.
+4. When something is unclear or there is a decision to make, ask in a comment and stop until I answer there. Don't guess on things that matter.
+5. When done, comment what you did and how to check it, then close the issue by setting its status to closed.`, ref)},
+		}},
+	}, nil
 }
 
 func (b *Bot) toolCreateIssue(ctx context.Context, _ *mcp.CallToolRequest, in createIssueInput) (*mcp.CallToolResult, any, error) {
@@ -630,7 +761,15 @@ func (b *Bot) toolCreateIssue(ctx context.Context, _ *mcp.CallToolRequest, in cr
 	if msg != "" {
 		return toolError("%s", msg)
 	}
-	issue, err := b.Database.CreateIssue(ctx, dbsqlc.CreateIssueParams{Title: title, Description: description, CreatedBy: int64(mcpUser(ctx))})
+	issue, err := b.Database.CreateIssue(ctx, dbsqlc.CreateIssueParams{
+		Title:       title,
+		Description: description,
+		CreatedBy:   int64(mcpUser(ctx)),
+		Projects:    issues.CleanProjects(in.Projects),
+	})
+	if err == nil {
+		b.NotifyNewIssue(issue, mcpActor(ctx))
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -662,30 +801,99 @@ func (b *Bot) toolUpdateIssue(ctx context.Context, _ *mcp.CallToolRequest, in up
 	if msg != "" {
 		return toolError("%s", msg)
 	}
-	if _, err = b.Database.UpdateIssue(ctx, dbsqlc.UpdateIssueParams{ID: in.ID, Title: title, Description: description, Status: status}); err != nil {
+	var projects []string
+	if in.Projects != nil {
+		projects = issues.CleanProjects(*in.Projects)
+	}
+	updated, err := b.Database.UpdateIssue(ctx, dbsqlc.UpdateIssueParams{ID: in.ID, Title: title, Description: description, Status: status, Projects: projects})
+	if err != nil {
 		return nil, nil, err
 	}
+	b.NotifyStatus(updated, issue.Status, mcpActor(ctx))
 	return b.getIssueResult(ctx, in.ID)
 }
 
 func (b *Bot) toolComment(ctx context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, any, error) {
 	content := strings.TrimSpace(in.Content)
-	if content == "" {
-		return toolError("A comment needs some text")
+	if content == "" && len(in.Files) == 0 {
+		return toolError("A comment needs some text or a file")
 	}
 	if len(content) > issues.MaxDescription {
 		return toolError("The comment can be at most %d characters long", issues.MaxDescription)
 	}
-	if _, err := b.Database.CreateComment(ctx, dbsqlc.CreateCommentParams{IssueID: in.ID, Content: content, AuthorID: int64(mcpUser(ctx))}); err != nil {
+	files, msg := decodeMCPFiles(in.Files)
+	if msg != "" {
+		return toolError("%s", msg)
+	}
+	// Only bots like AI agents use the MCP server, so their comments are labelled as such.
+	comment, err := b.Database.CreateComment(ctx, dbsqlc.CreateCommentParams{IssueID: in.ID, Content: content, AuthorID: int64(mcpUser(ctx)), ViaBot: true})
+	if err != nil {
 		if isForeignKeyViolation(err) {
 			return toolError("There is no issue #%d", in.ID)
 		}
 		return nil, nil, err
 	}
-	if err := b.Database.TouchIssue(ctx, in.ID); err != nil {
+	for _, file := range files {
+		if _, err = b.StoreFile(ctx, CommentOwner(comment.ID), file.name, file.contentType, bytes.NewReader(file.data), nil, nil); err != nil {
+			return nil, nil, fmt.Errorf("failed to save %s: %w", file.name, err)
+		}
+	}
+	if err = b.Database.TouchIssue(ctx, in.ID); err != nil {
 		return nil, nil, err
 	}
+	if issue, err := b.Database.GetIssue(ctx, in.ID); err == nil {
+		b.NotifyComment(issue, comment, len(files), mcpActor(ctx))
+	}
 	return b.getIssueResult(ctx, in.ID)
+}
+
+// mcpActor is the bot using the MCP server for its user, for the notifications.
+func mcpActor(ctx context.Context) Actor {
+	return Actor{UserID: mcpUser(ctx), Bot: true}
+}
+
+type mcpFile struct {
+	name        string
+	contentType string
+	data        []byte
+}
+
+// decodeMCPFiles reads the files an AI attaches. msg says what is wrong with them.
+func decodeMCPFiles(in []mcpFileInput) ([]mcpFile, string) {
+	if len(in) > maxUploadFiles {
+		return nil, fmt.Sprintf("A comment can have at most %d files", maxUploadFiles)
+	}
+	files := make([]mcpFile, 0, len(in))
+	for _, f := range in {
+		name := filepath.Base(strings.TrimSpace(f.Filename))
+		if name == "" || name == "." || name == "/" {
+			return nil, "Every file needs a filename"
+		}
+		var data []byte
+		switch {
+		case f.Base64 != "" && f.Text != "":
+			return nil, fmt.Sprintf("%s has both text and base64, give only one", name)
+		case f.Base64 != "":
+			var err error
+			if data, err = base64.StdEncoding.DecodeString(strings.TrimSpace(f.Base64)); err != nil {
+				return nil, fmt.Sprintf("%s isn't valid base64", name)
+			}
+		default:
+			data = []byte(f.Text)
+		}
+		if len(data) > maxAttachmentSize {
+			return nil, fmt.Sprintf("%s is bigger than %d MB", name, maxAttachmentSize>>20)
+		}
+		contentType := f.ContentType
+		if contentType == "" {
+			contentType = mime.TypeByExtension(filepath.Ext(name))
+		}
+		if contentType == "" {
+			contentType = http.DetectContentType(data)
+		}
+		files = append(files, mcpFile{name: name, contentType: contentType, data: data})
+	}
+	return files, ""
 }
 
 func (b *Bot) toolDeleteComment(ctx context.Context, _ *mcp.CallToolRequest, in deleteCommentInput) (*mcp.CallToolResult, any, error) {
@@ -764,12 +972,10 @@ func (b *Bot) toolGetAttachment(ctx context.Context, _ *mcp.CallToolRequest, in 
 	info := fmt.Sprintf("%s (%s, %d bytes)", attachment.Filename, attachment.ContentType, attachment.Size)
 
 	isImage := strings.HasPrefix(attachment.ContentType, "image/") && !strings.Contains(attachment.ContentType, "svg")
-	isText := strings.HasPrefix(attachment.ContentType, "text/") || attachment.ContentType == "application/json"
-	if !isImage && !isText {
-		return toolError("%s can't be shown here, only images and text files can", info)
-	}
-	if isImage && attachment.Size > maxMCPImage {
-		return toolError("%s is too big to show, images can be at most %d MB", info, maxMCPImage>>20)
+	isText := strings.HasPrefix(attachment.ContentType, "text/") || attachment.ContentType == "application/json" ||
+		strings.HasSuffix(attachment.ContentType, "+json") || strings.HasSuffix(attachment.ContentType, "+xml") || attachment.ContentType == "image/svg+xml"
+	if !isText && attachment.Size > maxMCPImage {
+		return toolError("%s is too big to get here, files can be at most %d MB", info, maxMCPImage>>20)
 	}
 
 	file, err := b.OpenAttachment(attachment.ID)
@@ -792,6 +998,17 @@ func (b *Bot) toolGetAttachment(ctx context.Context, _ *mcp.CallToolRequest, in 
 		return &mcp.CallToolResult{Content: []mcp.Content{
 			&mcp.TextContent{Text: info},
 			&mcp.ImageContent{Data: data, MIMEType: attachment.ContentType},
+		}}, nil, nil
+	}
+	if !isText {
+		// Other files, like PDFs or archives, come as their data.
+		return &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.TextContent{Text: info},
+			&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
+				URI:      "stupid-bot://attachments/" + in.Key + "/" + url.PathEscape(attachment.Filename),
+				MIMEType: attachment.ContentType,
+				Blob:     data,
+			}},
 		}}, nil, nil
 	}
 	text := string(data)

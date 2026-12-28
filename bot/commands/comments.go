@@ -60,17 +60,20 @@ func (c *commands) issueCommentCommand(data discord.SlashCommandInteractionData,
 	if err = e.DeferCreateMessage(issueFlags(data) == discord.MessageFlagEphemeral); err != nil {
 		return err
 	}
-	comment, err := c.addComment(e.Ctx, issue.ID, text, e.User().ID)
+	comment, err := c.addComment(e.Ctx, issue.ID, text, e.User().ID, nil)
 	if err != nil {
 		_, err = e.UpdateInteractionResponse(updateError("failed to add comment", err))
 		return err
 	}
 
 	content := fmt.Sprintf("Commented on #%d %s.", issue.ID, issue.Title)
+	var saved int
 	if hasFile {
-		saved, failed := c.SaveAttachments(e.Ctx, bot.CommentOwner(comment.ID), []discord.Attachment{file})
+		var failed []string
+		saved, failed = c.SaveAttachments(e.Ctx, bot.CommentOwner(comment.ID), []discord.Attachment{file})
 		content += attachmentSummary(saved, failed)
 	}
+	c.NotifyComment(issue, comment, saved, bot.UserActor(e.User().ID))
 	_, err = e.UpdateInteractionResponse(updateMsg(content))
 	return err
 }
@@ -143,32 +146,32 @@ func (c *commands) addToIssueModal(e *handler.ModalEvent) error {
 
 	text := strings.TrimSpace(e.Data.Text("comment"))
 	link := messageLink(e.GuildID(), e.Vars["channel_id"], e.Vars["message_id"])
-	if text == "" {
-		text = "From " + link
-	} else {
-		text += "\n\nFrom " + link
-	}
-	comment, err := c.addComment(e.Ctx, issue.ID, text, e.User().ID)
+	comment, err := c.addComment(e.Ctx, issue.ID, text, e.User().ID, &link)
 	if err != nil {
 		_, err = e.UpdateInteractionResponse(updateError("failed to add comment", err))
 		return err
 	}
 
 	content := fmt.Sprintf("Added to #%d %s.", issue.ID, issue.Title)
+	var saved int
 	if attachments := c.TakeAttachments(messageID); len(attachments) > 0 {
-		saved, failed := c.SaveAttachments(e.Ctx, bot.CommentOwner(comment.ID), attachments)
+		var failed []string
+		saved, failed = c.SaveAttachments(e.Ctx, bot.CommentOwner(comment.ID), attachments)
 		content += attachmentSummary(saved, failed)
 	}
+	c.NotifyComment(issue, comment, saved, bot.UserActor(e.User().ID))
 	_, err = e.UpdateInteractionResponse(updateMsg(content))
 	return err
 }
 
-// addComment comments on an issue, which counts as updating it.
-func (c *commands) addComment(ctx context.Context, issueID int64, text string, author snowflake.ID) (dbsqlc.IssueComment, error) {
+// addComment comments on an issue, which counts as updating it. sourceURL links to the Discord message it was made from,
+// if any.
+func (c *commands) addComment(ctx context.Context, issueID int64, text string, author snowflake.ID, sourceURL *string) (dbsqlc.IssueComment, error) {
 	comment, err := c.Database.CreateComment(ctx, dbsqlc.CreateCommentParams{
-		IssueID:  issueID,
-		Content:  text,
-		AuthorID: int64(author),
+		IssueID:   issueID,
+		Content:   text,
+		AuthorID:  int64(author),
+		SourceURL: sourceURL,
 	})
 	if err != nil {
 		return dbsqlc.IssueComment{}, err

@@ -1,0 +1,141 @@
+package bot
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/topi314/stupid-bot/internal/db"
+	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
+)
+
+// TestMCPIssueWork runs what an agent working on an issue does through the MCP tools, against the database on
+// localhost:STUPID_BOT_TEST_DB_PORT. It needs a database without anything in it.
+func TestMCPIssueWork(t *testing.T) {
+	port, _ := strconv.Atoi(os.Getenv("STUPID_BOT_TEST_DB_PORT"))
+	if port == 0 {
+		t.Skip("STUPID_BOT_TEST_DB_PORT isn't set")
+	}
+	cfg := DefaultConfig()
+	cfg.Database.Port = port
+	cfg.Storage.Path = t.TempDir()
+	cfg.OAuth.PublicURL = "https://stupid.example"
+	database, err := db.New(cfg.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &Bot{Config: cfg, Database: database}
+	ctx := context.Background()
+
+	issue, err := database.CreateIssue(ctx, dbsqlc.CreateIssueParams{Title: "Share page misses files", Description: "Comment files don't show on the share page."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := "abc123"
+	if _, err = database.SetIssueShareCode(ctx, dbsqlc.SetIssueShareCodeParams{ID: issue.ID, ShareCode: &code}); err != nil {
+		t.Fatal(err)
+	}
+
+	server := mcp.NewServer(&mcp.Implementation{Name: "test"}, nil)
+	b.addMCPTools(server)
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	if _, err = server.Connect(ctx, serverTransport, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "agent"}, nil).Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(tool string, args map[string]any) string {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", tool, err)
+		}
+		var text strings.Builder
+		for _, c := range result.Content {
+			if tc, ok := c.(*mcp.TextContent); ok {
+				text.WriteString(tc.Text)
+			}
+		}
+		if result.IsError {
+			t.Fatalf("%s failed: %s", tool, text.String())
+		}
+		return text.String()
+	}
+
+	id := strconv.FormatInt(issue.ID, 10)
+	// The issue can be given every way someone would.
+	for _, ref := range []string{id, "#" + id, "https://stupid.example/issues/" + id + "?x=1", "https://stupid.example/shared/issues/" + code} {
+		if out := call("get_issue", map[string]any{"issue": ref}); !strings.Contains(out, "Comment files don't show on the share page.") {
+			t.Fatalf("get_issue %q: %s", ref, out)
+		}
+	}
+
+	call("update_issue", map[string]any{"id": issue.ID, "status": "in_progress"})
+	out := call("comment_on_issue", map[string]any{
+		"id":      issue.ID,
+		"content": "Found it, here is a fix.",
+		"files": []map[string]any{
+			{"filename": "fix.patch", "text": "--- a/share.vue\n+++ b/share.vue\n"},
+			{"filename": "shot.png", "base64": base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\nfake"))},
+			{"filename": "report.pdf", "base64": base64.StdEncoding.EncodeToString([]byte("%PDF-1.4 fake"))},
+		},
+	})
+	var got struct {
+		Issue    mcpIssue     `json:"issue"`
+		Comments []mcpComment `json:"comments"`
+	}
+	if err = json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Issue.Status != "in_progress" || len(got.Comments) != 1 || len(got.Comments[0].Attachments) != 3 {
+		t.Fatalf("after commenting: %s", out)
+	}
+	for _, a := range got.Comments[0].Attachments {
+		t.Logf("attachment %s %s %d bytes", a.Filename, a.ContentType, a.Size)
+	}
+
+	// Every kind of file can be read back.
+	for _, a := range got.Comments[0].Attachments {
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_attachment", Arguments: map[string]any{"key": a.Key}})
+		if err != nil || result.IsError {
+			t.Fatalf("get_attachment %s: %v %+v", a.Filename, err, result)
+		}
+		kinds := make([]string, len(result.Content))
+		for i, c := range result.Content {
+			switch c := c.(type) {
+			case *mcp.TextContent:
+				kinds[i] = "text"
+			case *mcp.ImageContent:
+				kinds[i] = "image " + c.MIMEType
+			case *mcp.EmbeddedResource:
+				kinds[i] = "resource " + c.Resource.MIMEType + " " + string(c.Resource.Blob)
+			}
+		}
+		t.Logf("get_attachment %s -> %v", a.Filename, kinds)
+	}
+
+	call("update_issue", map[string]any{"id": issue.ID, "status": "closed"})
+	if err = json.Unmarshal([]byte(call("get_issue", map[string]any{"id": issue.ID})), &got); err != nil || got.Issue.Status != "closed" {
+		t.Fatalf("not closed: %v %+v", err, got.Issue)
+	}
+
+	prompt, err := session.GetPrompt(ctx, &mcp.GetPromptParams{Name: "work_on_issue", Arguments: map[string]string{"issue": "#" + id}})
+	if err != nil || len(prompt.Messages) != 1 || !strings.Contains(prompt.Messages[0].Content.(*mcp.TextContent).Text, "issue #"+id) {
+		t.Fatalf("prompt: %v %+v", err, prompt)
+	}
+
+	// Wrong references explain themselves.
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "get_issue", Arguments: map[string]any{"issue": "https://stupid.example/shared/issues/nope"}})
+	if err != nil || !result.IsError {
+		t.Fatalf("expected an error for a bad share link: %v", err)
+	}
+}

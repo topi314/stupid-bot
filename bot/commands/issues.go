@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,14 +41,19 @@ var issuesCommand = discord.SlashCommandCreate{
 			Options: []discord.ApplicationCommandOption{
 				discord.ApplicationCommandOptionString{
 					Name:        "title",
-					Description: "What the issue is about",
-					Required:    true,
+					Description: "What the issue is about, the AI names it when you leave this out",
 					MaxLength:   intPtr(issues.MaxTitle),
 				},
 				discord.ApplicationCommandOptionString{
 					Name:        "description",
 					Description: "More details",
 					MaxLength:   intPtr(issues.MaxDescription),
+				},
+				discord.ApplicationCommandOptionString{
+					Name:         "projects",
+					Description:  "Projects it belongs to, separated by commas",
+					MaxLength:    intPtr(500),
+					Autocomplete: true,
 				},
 				privateOption,
 			},
@@ -65,6 +71,11 @@ var issuesCommand = discord.SlashCommandCreate{
 						{Name: "Closed", Value: issues.StatusClosed},
 						{Name: "All", Value: "all"},
 					},
+				},
+				discord.ApplicationCommandOptionString{
+					Name:         "project",
+					Description:  "Only issues in this project",
+					Autocomplete: true,
 				},
 				privateOption,
 			},
@@ -129,6 +140,12 @@ func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
 	if issue.CreatedBy != 0 {
 		fields = append(fields, discord.EmbedField{Name: "By", Value: discord.UserMention(snowflake.ID(issue.CreatedBy)), Inline: boolPtr(true)})
 	}
+	if len(issue.Projects) > 0 {
+		fields = append(fields, discord.EmbedField{Name: "Projects", Value: projectList(issue.Projects), Inline: boolPtr(true)})
+	}
+	if issue.SourceURL != nil {
+		fields = append(fields, discord.EmbedField{Name: "From", Value: "[The message](" + *issue.SourceURL + ")", Inline: boolPtr(true)})
+	}
 	if issue.ClosedAt.Valid {
 		fields = append(fields, discord.EmbedField{Name: "Closed", Value: discord.FormattedTimestampMention(issue.ClosedAt.Time.Unix(), discord.TimestampStyleRelative), Inline: boolPtr(true)})
 	}
@@ -137,13 +154,28 @@ func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
 	if base := strings.TrimSuffix(c.Config.OAuth.PublicURL, "/"); base != "" {
 		url = fmt.Sprintf("%s/issues/%d", base, issue.ID)
 	}
+	// Discord has one colour per embed, so it is the first project's.
+	var color int
+	if len(issue.Projects) > 0 {
+		color = issues.ProjectColor(issue.Projects[0])
+	}
 	return discord.Embed{
+		Color:       color,
 		URL:         url,
 		Title:       fmt.Sprintf("#%d %s", issue.ID, issue.Title),
 		Description: description,
 		Fields:      fields,
 		Timestamp:   timePtr(issue.UpdatedAt.Time),
 	}
+}
+
+// projectList shows projects like `bot` `website`.
+func projectList(projects []string) string {
+	quoted := make([]string, len(projects))
+	for i, project := range projects {
+		quoted[i] = "`" + strings.ReplaceAll(project, "`", "'") + "`"
+	}
+	return strings.Join(quoted, " ")
 }
 
 func boolPtr(b bool) *bool {
@@ -155,29 +187,46 @@ func timePtr(t time.Time) *time.Time {
 }
 
 func (c *commands) issueCreateCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	title, description, msg := issues.Validate(data.String("title"), data.String("description"))
-	if msg != "" {
-		return e.CreateMessage(createMsg(msg))
-	}
-
-	issue, err := c.Database.CreateIssue(e.Ctx, dbsqlc.CreateIssueParams{
-		Title:       title,
-		Description: description,
+	draft := bot.IssueDraft{
+		Title:       data.String("title"),
+		Description: data.String("description"),
+		Projects:    issues.ParseProjects(data.String("projects")),
 		CreatedBy:   int64(e.User().ID),
-	})
-	if err != nil {
-		return e.CreateMessage(createError("failed to create issue", err))
+		Actor:       bot.UserActor(e.User().ID),
+	}
+	if strings.TrimSpace(draft.Title) == "" && strings.TrimSpace(draft.Description) == "" {
+		return e.CreateMessage(createMsg("An issue needs a title or a description."))
+	}
+	// The AI takes longer than the 3 seconds Discord waits for an answer.
+	if err := e.DeferCreateMessage(issueFlags(data) == discord.MessageFlagEphemeral); err != nil {
+		return err
 	}
 
-	return e.CreateMessage(discord.MessageCreate{
-		Content: "Issue created!",
-		Embeds:  []discord.Embed{c.issueEmbed(issue)},
-		Flags:   issueFlags(data),
-	})
+	issue, result, msg, err := c.CreateIssue(e.Ctx, draft)
+	if msg != "" {
+		_, err = e.UpdateInteractionResponse(updateMsg(msg))
+		return err
+	}
+	if err != nil {
+		_, err = e.UpdateInteractionResponse(updateError("failed to create issue", err))
+		return err
+	}
+	_, err = e.UpdateInteractionResponse(c.createdIssueUpdate(issue, result, ""))
+	return err
+}
+
+// createdIssueUpdate is the reply to a new issue: what the AI did, the issue and its Suggest button.
+func (c *commands) createdIssueUpdate(issue dbsqlc.Issue, result bot.IssueAI, extra string) discord.MessageUpdate {
+	content := "Issue created!" + extra
+	if summary := result.Summary(); summary != "" {
+		content += "\n-# " + summary
+	}
+	return c.issueMessageUpdate(issue, content)
 }
 
 func (c *commands) issueListCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	status, _ := data.OptString("status")
+	project := strings.TrimPrefix(strings.TrimSpace(data.String("project")), "#")
 
 	var filter *string
 	if issues.ValidStatus(status) {
@@ -195,7 +244,14 @@ func (c *commands) issueListCommand(data discord.SlashCommandInteractionData, e 
 		if status == "" && issue.Status == issues.StatusClosed {
 			continue
 		}
-		line := fmt.Sprintf("%s **#%d** %s\n", issues.StatusEmoji(issue.Status), issue.ID, issue.Title)
+		if project != "" && !slices.ContainsFunc(issue.Projects, func(p string) bool { return strings.EqualFold(p, project) }) {
+			continue
+		}
+		line := fmt.Sprintf("%s **#%d** %s", issues.StatusEmoji(issue.Status), issue.ID, issue.Title)
+		if len(issue.Projects) > 0 {
+			line += " " + projectList(issue.Projects)
+		}
+		line += "\n"
 		if sb.Len()+len(line) > 1900 {
 			_, _ = fmt.Fprintf(&sb, "…and more, see the website for all of them.")
 			break
@@ -217,8 +273,9 @@ func (c *commands) issueShowCommand(data discord.SlashCommandInteractionData, e 
 	}
 
 	return e.CreateMessage(discord.MessageCreate{
-		Embeds: []discord.Embed{c.issueEmbed(issue)},
-		Flags:  issueFlags(data),
+		Embeds:     []discord.Embed{c.issueEmbed(issue)},
+		Components: c.issueComponents(issue),
+		Flags:      issueFlags(data),
 	})
 }
 
@@ -239,6 +296,7 @@ func (c *commands) setIssueStatus(data discord.SlashCommandInteractionData, e *h
 		return e.CreateMessage(issueReply(data, fmt.Sprintf("Issue #%d is already %s.", issue.ID, strings.ToLower(issues.StatusLabel(status)))))
 	}
 
+	from := issue.Status
 	issue, err = c.Database.SetIssueStatus(e.Ctx, dbsqlc.SetIssueStatusParams{
 		ID:     issue.ID,
 		Status: status,
@@ -246,6 +304,7 @@ func (c *commands) setIssueStatus(data discord.SlashCommandInteractionData, e *h
 	if err != nil {
 		return e.CreateMessage(createError("failed to update issue", err))
 	}
+	c.NotifyStatus(issue, from, bot.UserActor(e.User().ID))
 
 	return e.CreateMessage(discord.MessageCreate{
 		Content: content,
@@ -321,26 +380,38 @@ var createIssueMessageCommand = discord.MessageCommandCreate{
 	},
 }
 
-// issueMessageCommand opens a form to create an issue from a message, with its first line as the title and its text as
-// the description.
+// issueMessageCommand opens a form to create an issue from a message, with its text as the description. The title is
+// left empty, so the AI names it, and files can be added.
 func (c *commands) issueMessageCommand(data discord.MessageCommandInteractionData, e *handler.CommandEvent) error {
 	message := data.TargetMessage()
 	content := strings.TrimSpace(message.Content)
 	// The form doesn't carry the message's attachments, so keep them until it is sent.
 	c.RememberAttachments(message.ID, message.Attachments)
 
-	title, _, _ := strings.Cut(content, "\n")
-	title = truncate(strings.TrimSpace(title), issues.MaxTitle)
-	description := truncate(content, issues.MaxDescription-200)
+	titleInput := discord.NewShortTextInput("title").
+		WithMaxLength(issues.MaxTitle).
+		WithRequired(false)
+	if c.AI != nil {
+		titleInput = titleInput.WithPlaceholder("Leave empty and the AI names it")
+	} else {
+		titleInput = titleInput.WithPlaceholder("Leave empty to use the first line")
+	}
 
 	components := []discord.LayoutComponent{
-		discord.NewLabel("Title", discord.NewShortTextInput("title").
-			WithMaxLength(issues.MaxTitle).
-			WithValue(title)),
+		discord.NewLabel("Title", titleInput),
 		discord.NewLabel("Description", discord.NewParagraphTextInput("description").
 			WithMaxLength(issues.MaxDescription-200).
 			WithRequired(false).
-			WithValue(description)),
+			WithValue(truncate(content, issues.MaxDescription-200))),
+		discord.NewLabel("Projects", discord.NewShortTextInput("projects").
+			WithMaxLength(500).
+			WithRequired(false).
+			WithPlaceholder("Separated by commas, like bot, website")),
+		discord.NewLabel("Files", discord.FileUploadComponent{
+			CustomID:  "files",
+			MinValues: intPtr(0),
+			MaxValues: 10,
+		}),
 	}
 	if note, ok := attachmentNote(message.Attachments, "issue"); ok {
 		components = append(components, note)
@@ -354,49 +425,62 @@ func (c *commands) issueMessageCommand(data discord.MessageCommandInteractionDat
 }
 
 func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
-	title, description, msg := issues.Validate(e.Data.Text("title"), e.Data.Text("description"))
-	if msg != "" {
-		return e.CreateMessage(createMsg(msg))
-	}
-
-	// Link back to the message the issue came from.
-	link := messageLink(e.GuildID(), e.Vars["channel_id"], e.Vars["message_id"])
-	if description == "" {
-		description = "From " + link
-	} else {
-		description += "\n\nFrom " + link
-	}
-
 	messageID, err := snowflake.Parse(e.Vars["message_id"])
 	if err != nil {
 		return e.CreateMessage(createError("invalid message ID", err))
 	}
-	// Saving the attachments can take longer than the 3 seconds Discord waits for an answer.
+	// Link back to the message the issue came from.
+	link := messageLink(e.GuildID(), e.Vars["channel_id"], e.Vars["message_id"])
+	draft := bot.IssueDraft{
+		Title:       e.Data.Text("title"),
+		Description: e.Data.Text("description"),
+		Projects:    issues.ParseProjects(e.Data.Text("projects")),
+		CreatedBy:   int64(e.User().ID),
+		Actor:       bot.UserActor(e.User().ID),
+		SourceURL:   &link,
+	}
+	// The AI and saving the files take longer than the 3 seconds Discord waits for an answer.
 	if err = e.DeferCreateMessage(true); err != nil {
 		return err
 	}
 
-	issue, err := c.Database.CreateIssue(e.Ctx, dbsqlc.CreateIssueParams{
-		Title:       title,
-		Description: description,
-		CreatedBy:   int64(e.User().ID),
-	})
+	issue, result, msg, err := c.CreateIssue(e.Ctx, draft)
+	if msg != "" {
+		_, err = e.UpdateInteractionResponse(updateMsg(msg))
+		return err
+	}
 	if err != nil {
 		_, err = e.UpdateInteractionResponse(updateError("failed to create issue", err))
 		return err
 	}
 
-	content := "Issue created!"
-	if attachments := c.TakeAttachments(messageID); len(attachments) > 0 {
+	var extra string
+	attachments := append(c.TakeAttachments(messageID), uploadedFiles(e.Data, "files")...)
+	if len(attachments) > 0 {
 		saved, failed := c.SaveAttachments(e.Ctx, bot.IssueOwner(issue.ID), attachments)
-		content += attachmentSummary(saved, failed)
+		extra = attachmentSummary(saved, failed)
 	}
-	embeds := []discord.Embed{c.issueEmbed(issue)}
-	_, err = e.UpdateInteractionResponse(discord.MessageUpdate{
-		Content: &content,
-		Embeds:  &embeds,
-	})
+	_, err = e.UpdateInteractionResponse(c.createdIssueUpdate(issue, result, extra))
 	return err
+}
+
+// uploadedFiles are the files added to a form's file upload.
+func uploadedFiles(data discord.ModalSubmitInteractionData, customID string) []discord.Attachment {
+	component, ok := data.Component(customID)
+	if !ok {
+		return nil
+	}
+	upload, ok := component.(discord.FileUploadComponent)
+	if !ok {
+		return nil
+	}
+	files := make([]discord.Attachment, 0, len(upload.Values))
+	for _, id := range upload.Values {
+		if file, ok := data.Resolved.Attachments[id]; ok {
+			files = append(files, file)
+		}
+	}
+	return files
 }
 
 func truncate(s string, max int) string {

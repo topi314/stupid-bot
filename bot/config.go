@@ -7,6 +7,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/topi314/stupid-bot/internal/ai"
 	"github.com/topi314/stupid-bot/internal/db"
 	"github.com/topi314/stupid-bot/internal/log"
 )
@@ -26,6 +27,10 @@ func DefaultConfig() Config {
 		Storage: StorageConfig{
 			Path: "attachments",
 		},
+		AI: ai.Config{
+			Model:   ai.DefaultModel,
+			Timeout: ai.DefaultTimeout,
+		},
 		Database: db.Config{
 			Host:     "localhost",
 			Port:     5432,
@@ -38,21 +43,25 @@ func DefaultConfig() Config {
 }
 
 type Config struct {
-	Log      log.Config    `toml:"log"`
-	Bot      BotConfig     `toml:"bot"`
-	Server   ServerConfig  `toml:"server"`
-	OAuth    OAuthConfig   `toml:"oauth"`
-	Storage  StorageConfig `toml:"storage"`
-	Database db.Config     `toml:"database"`
+	Log           log.Config          `toml:"log"`
+	Bot           BotConfig           `toml:"bot"`
+	Server        ServerConfig        `toml:"server"`
+	OAuth         OAuthConfig         `toml:"oauth"`
+	Storage       StorageConfig       `toml:"storage"`
+	AI            ai.Config           `toml:"ai"`
+	Notifications NotificationsConfig `toml:"notifications"`
+	Database      db.Config           `toml:"database"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %s\n Bot: %s\n Server: %s\n OAuth: %s\n Storage: %s\n Database: %s\n",
+	return fmt.Sprintf("\n Log: %s\n Bot: %s\n Server: %s\n OAuth: %s\n Storage: %s\n AI: %s\n Notifications: %s\n Database: %s\n",
 		c.Log,
 		c.Bot,
 		c.Server,
 		c.OAuth,
 		c.Storage,
+		c.AI,
+		c.Notifications,
 		c.Database,
 	)
 }

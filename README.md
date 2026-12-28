@@ -9,7 +9,7 @@ A stupid user-installable Discord bot with a bunch of random commands, and a web
 - `/translate` & `Translate` message command — translates text via Google Translate
 - `/counter` — posts a button which counts how often it was clicked
 - `/note`, `/notes create|delete|list|search` & `Create Note`/`Notes` user & message commands — stores and sends notes
-- `/issues create|list|show|close|reopen|comment`, `create-issue` & `add-to-issue` message commands — a little issue tracker, replies only you can see unless `private: false`
+- `/issues create|list|show|close|reopen|comment`, `create-issue` & `add-to-issue` message commands — a little issue tracker with projects, replies only you can see unless `private: false`
 - `/server-features` — lists the features of the current server
 
 Notes, issues and comments made from a message keep its attachments. The bot saves its own copy in `storage.path`, since Discord's links to them expire.
@@ -19,7 +19,7 @@ Notes, issues and comments made from a message keep its attachments. The bot sav
 The bot serves a website on `server.address` (default `:8080`):
 
 - Overview — bot status, stats, open issues and the top `/counter` buttons
-- Issues — list, filter, sort, create (with files), edit, close, comment on, share and delete issues
+- Issues — list, filter (by status and project), sort, create (with files), edit, close, comment on, share and delete issues
 - Notes — list, search, filter by server, channel and user, sort, create, edit and delete notes
 
 Notes and issues show Discord markdown, custom emojis and mentions like Discord does.
@@ -28,12 +28,30 @@ It logs in with Discord: set `oauth.client_secret`, `oauth.public_url` and `oaut
 
 An issue can be shared with a link that shows just that issue, its comments and files, without logging in. Anyone with the link can comment on it too.
 
+### Notifications
+
+The bot DMs the users in `notifications.user_ids` about new issues, comments and status changes, from Discord, the website, share links and AI agents, but not about what they did themselves. Every DM has a **💬 Reply** button, which opens a form to comment on the issue with files. Comments from AI agents through the MCP server are labelled as bot.
+
+### AI
+
+New issues can leave their title empty, on the website, with `/issues create` and in the `create-issue` form (which also takes files). An AI then names the issue, picks its projects when it has none, and touches up its description: spelling, grammar and readability, keeping every detail. The description as it was written is kept, and the issue's page can show it. In Discord the reply comes once the AI is done.
+
+Existing issues can be touched up too, with ✨ next to the description on an issue's page and **✨ Touch up description** under issues in Discord. The original stays restorable.
+
+For issues that already exist, **Suggest** in the issue editor and on an issue's page, and the **✨ Suggest title & projects** button under issues in Discord, suggest a title and projects. Nothing changes until you save or apply them.
+
+It uses a model on an [Ollama](https://ollama.com) server, so it costs nothing and the issues stay on your machines. Set `ai.url` to the server (like `http://localhost:11434`, it has to be reachable from the bot) and `ai.model` to a model it has pulled, `qwen3.5:9b` by default. Thinking is off unless `ai.think` is set, since naming an issue doesn't need it. Without `ai.url`, issues without a title are named after their description's first line.
+
+Projects get their own colour from their name, the same on the website and in Discord.
+
 ### MCP server
 
 `<public_url>/mcp` is an [MCP](https://modelcontextprotocol.io/) server, so AI clients like Claude can manage the notes and issues, and read the bot's status and counters. It needs the Discord login: the bot is its own OAuth server for it, so clients find it through `/.well-known/oauth-protected-resource`, register themselves, and send you to log in with Discord and allow them.
 
 - claude.ai: Settings → Connectors → Add custom connector, with `https://stupid.topi.lol/mcp`
 - Claude Code: `claude mcp add --transport http stupid-bot https://stupid.topi.lol/mcp`, then log in with `/mcp`
+
+An agent can work on an issue on its own: give it the issue's number or a link to it (the share link works too), or use the `work_on_issue` prompt, which is `/mcp__stupid-bot__work_on_issue 12` in Claude Code. It reads the issue with its comments and files, marks it in progress, comments on what it does (with files like screenshots, logs or patches), asks in a comment when something is unclear, and closes it when done.
 
 ## Development
 

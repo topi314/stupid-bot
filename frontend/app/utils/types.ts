@@ -62,7 +62,12 @@ export interface Issue {
   id: number;
   title: string;
   description: string;
+  // original_description is the description as it was written, when the AI touched it up.
+  original_description: string | null;
   status: IssueStatus;
+  projects: string[];
+  // source_url links to the Discord message the issue was made from.
+  source_url: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -105,6 +110,10 @@ export interface Comment {
   author_id: string | null;
   author_name: string;
   via_share: boolean;
+  // via_bot is whether a bot, like an AI agent through the MCP server, wrote it.
+  via_bot: boolean;
+  // source_url links to the Discord message the comment was made from.
+  source_url: string | null;
   created_at: string;
   attachments: Attachment[] | null;
 }
@@ -118,4 +127,28 @@ export interface SharedIssueResponse {
   issue: Issue;
   comments: Comment[];
   names: Names;
+}
+
+export interface ProjectsResponse {
+  // projects are the projects issues have, the most used first.
+  projects: string[];
+  // suggestions is whether the AI can suggest titles and projects.
+  suggestions: boolean;
+}
+
+export interface IssueSuggestion {
+  title: string;
+  projects: string[];
+}
+
+// IssueAI is what the AI did to a new issue.
+export interface IssueAI {
+  named: boolean;
+  tagged: boolean;
+  touched_up: boolean;
+  failed: boolean;
+}
+
+export interface CreatedIssue extends Issue {
+  ai: IssueAI;
 }

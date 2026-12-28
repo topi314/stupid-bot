@@ -33,6 +33,24 @@ const tabs = computed(() => [
 const tab = useQueryRef<string>("status", "active");
 const search = useQueryRef<string>("q", "");
 const opened = useQueryRef<string>("issue", "");
+// The project filter, "*" for every project.
+const project = useQueryRef<string>("project", "*");
+
+// The filter offers the projects the issues have, the most used first.
+const projectItems = computed(() => {
+  const counts = new Map<string, number>();
+  for (const issue of issues.value) {
+    for (const p of issue.projects ?? []) {
+      counts.set(p, (counts.get(p) ?? 0) + 1);
+    }
+  }
+  const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return [{ label: "All projects", value: "*" }, ...sorted.map(([p, count]) => ({ label: `${p} (${count})`, value: p }))];
+});
+
+function inProject(issue: Issue, name: string): boolean {
+  return (issue.projects ?? []).some((p) => p.toLowerCase() === name.toLowerCase());
+}
 
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase().replace(/^#/, "");
@@ -44,7 +62,16 @@ const filtered = computed(() => {
     if (tab.value === "active" ? issue.status === "closed" : tab.value !== "all" && issue.status !== tab.value) {
       return false;
     }
-    return !query || String(issue.id) === query || issue.title.toLowerCase().includes(query) || issue.description.toLowerCase().includes(query);
+    if (project.value !== "*" && !inProject(issue, project.value)) {
+      return false;
+    }
+    return (
+      !query ||
+      String(issue.id) === query ||
+      issue.title.toLowerCase().includes(query) ||
+      issue.description.toLowerCase().includes(query) ||
+      (issue.projects ?? []).some((p) => p.toLowerCase().includes(query))
+    );
   });
   switch (sort.value) {
     case "newest":
@@ -124,8 +151,19 @@ async function confirmDelete() {
 
     <div class="mb-4 flex flex-wrap items-center gap-2">
       <UInput v-model="search" icon="i-lucide-search" placeholder="Search issues" class="min-w-48 flex-[2]" />
+      <USelect v-model="project" :items="projectItems" icon="i-lucide-tag" class="min-w-40 flex-1" />
       <USelect v-model="sort" :items="sortItems" icon="i-lucide-arrow-up-down" class="min-w-40 flex-1" />
-      <UButton v-if="search" label="Clear" color="neutral" variant="ghost" icon="i-lucide-x" @click="search = ''" />
+      <UButton
+        v-if="search || project !== '*'"
+        label="Clear"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-x"
+        @click="
+          search = '';
+          project = '*';
+        "
+      />
     </div>
 
     <UTabs v-model="tab" :items="tabs" :content="false" variant="link" class="mb-4" />
@@ -154,6 +192,9 @@ async function confirmDelete() {
               </span>
               <UBadge :label="issueStatus(issue.status).label" :color="issueStatus(issue.status).color" variant="subtle" size="sm" />
               <UBadge v-if="issue.share_code" label="Shared" icon="i-lucide-link" color="info" variant="subtle" size="sm" />
+              <button v-for="p in issue.projects" :key="p" type="button" :title="`Only show ${p}`" @click.stop="project = p">
+                <ProjectBadge :project="p" />
+              </button>
             </div>
             <p v-if="!expanded.has(issue.id) && preview(issue)" class="mt-0.5 truncate text-sm text-muted">
               <DiscordText :text="preview(issue)" :names="names" inline />
@@ -161,6 +202,9 @@ async function confirmDelete() {
             <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
               <span>Opened {{ formatDate(issue.created_at) }}</span>
               <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
+              <a v-if="issue.source_url" :href="issue.source_url" target="_blank" rel="noopener" class="flex items-center gap-1 hover:text-default" @click.stop
+                ><UIcon name="i-lucide-message-square-share" />From a Discord message</a
+              >
               <span v-if="issue.created_by" class="flex items-center gap-1">
                 <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
                 <UIcon v-else name="i-lucide-user" />

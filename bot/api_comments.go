@@ -20,7 +20,11 @@ type commentResponse struct {
 	// AuthorName is the name someone gave when commenting through a share link.
 	AuthorName string `json:"author_name"`
 	// ViaShare is whether the comment came through a share link, from someone without a login.
-	ViaShare    bool                 `json:"via_share"`
+	ViaShare bool `json:"via_share"`
+	// ViaBot is whether a bot, like an AI agent through the MCP server, wrote it.
+	ViaBot bool `json:"via_bot"`
+	// SourceURL links to the Discord message the comment was made from.
+	SourceURL   *string              `json:"source_url"`
 	CreatedAt   time.Time            `json:"created_at"`
 	Attachments []attachmentResponse `json:"attachments"`
 }
@@ -37,6 +41,8 @@ func newCommentResponse(comment dbsqlc.IssueComment) commentResponse {
 		AuthorID:   Snowflake(comment.AuthorID),
 		AuthorName: comment.AuthorName,
 		ViaShare:   comment.ViaShare,
+		ViaBot:     comment.ViaBot,
+		SourceURL:  comment.SourceURL,
 		CreatedAt:  comment.CreatedAt.Time,
 	}
 }
@@ -150,6 +156,13 @@ func (b *Bot) createComment(w http.ResponseWriter, r *http.Request, params dbsql
 	if err != nil {
 		b.internalError(w, r, "failed to save upload", err)
 		return
+	}
+	actor := b.websiteActor(r)
+	if params.ViaShare {
+		actor = Actor{Share: true, ShareName: params.AuthorName}
+	}
+	if issue, err := b.Database.GetIssue(r.Context(), id); err == nil {
+		b.NotifyComment(issue, comment, len(response.Attachments), actor)
 	}
 	writeJSON(w, http.StatusCreated, response)
 }

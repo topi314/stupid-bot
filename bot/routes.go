@@ -48,6 +48,10 @@ func (b *Bot) routes() (http.Handler, error) {
 	mux.HandleFunc("POST /api/issues/{issue}/comments", b.handleCreateComment)
 	mux.HandleFunc("DELETE /api/issues/{issue}/comments/{comment}", b.handleDeleteComment)
 	mux.HandleFunc("POST /api/issues", b.handleCreateIssue)
+	mux.HandleFunc("POST /api/issues/suggest", b.handleSuggestIssue)
+	mux.HandleFunc("POST /api/issues/{issue}/touch-up", b.handleTouchUpIssue)
+	mux.HandleFunc("POST /api/issues/{issue}/restore-description", b.handleRestoreIssueDescription)
+	mux.HandleFunc("GET /api/projects", b.handleProjects)
 	mux.HandleFunc("PATCH /api/issues/{issue}", b.handleUpdateIssue)
 	mux.HandleFunc("DELETE /api/issues/{issue}", b.handleDeleteIssue)
 

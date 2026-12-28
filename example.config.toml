@@ -28,6 +28,22 @@ allowed_users = []
 [storage]
 path = "attachments"
 
+# the Suggest buttons on the website and in Discord ask a model on an Ollama server for an issue's title and projects
+# while url is empty there are no suggestions
+[ai]
+url = "" # like "http://localhost:11434", it has to be reachable from the bot
+model = "qwen3.5:9b"
+# let models that can think do so first, slower and not needed for naming issues
+think = false
+# how many seconds a suggestion may take, loading the model included
+timeout = 60
+
+# Discord DMs about new issues, comments and status changes, with a Reply button to comment right from the DM
+# nobody gets them while user_ids is empty, and nobody hears about what they did themselves (but about what bots like AI
+# agents did for them through the MCP server)
+[notifications]
+user_ids = []
+
 [database]
 host = "localhost" # use "db" with compose.yml
 port = 5432

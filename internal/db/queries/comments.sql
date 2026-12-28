@@ -1,6 +1,6 @@
 -- name: CreateComment :one
-INSERT INTO issue_comments (issue_id, content, author_id, author_name, via_share)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO issue_comments (issue_id, content, author_id, author_name, via_share, source_url, via_bot)
+VALUES ($1, $2, $3, $4, $5, sqlc.narg('source_url'), $6)
 RETURNING *;
 
 -- name: ListComments :many

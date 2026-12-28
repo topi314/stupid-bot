@@ -49,3 +49,20 @@
     cursor: not-allowed;
   }
 }
+
+/* Projects get their own colour from a hash of their name, see utils/projects.ts. --project-hue is set on each badge. */
+.project-badge {
+  color: hsl(var(--project-hue) 60% 36%);
+  background-color: hsl(var(--project-hue) 70% 50% / 0.12);
+  border: 1px solid hsl(var(--project-hue) 60% 45% / 0.35);
+}
+
+.dark .project-badge {
+  color: hsl(var(--project-hue) 75% 76%);
+  background-color: hsl(var(--project-hue) 70% 55% / 0.16);
+  border-color: hsl(var(--project-hue) 70% 65% / 0.3);
+}
+
+.project-badge-dot {
+  background-color: hsl(var(--project-hue) 65% 55%);
+}

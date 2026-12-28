@@ -1,6 +1,7 @@
 -- name: CreateIssue :one
-INSERT INTO issues (title, description, created_by)
-VALUES ($1, $2, $3)
+INSERT INTO issues (title, description, created_by, projects, original_description, source_url)
+VALUES ($1, $2, $3, coalesce(sqlc.narg('projects')::TEXT[], '{}'), sqlc.narg('original_description'),
+        sqlc.narg('source_url'))
 RETURNING *;
 
 -- name: GetIssue :one
@@ -20,6 +21,8 @@ UPDATE issues
 SET title       = $2,
     description = $3,
     status      = sqlc.arg('status'),
+    -- Projects stay as they are when they aren't given.
+    projects    = coalesce(sqlc.narg('projects')::TEXT[], projects),
     closed_at   = CASE
                       WHEN sqlc.arg('status') <> 'closed' THEN NULL
                       WHEN status = 'closed' THEN closed_at
@@ -67,3 +70,36 @@ RETURNING *;
 SELECT *
 FROM issues
 WHERE share_code = $1;
+
+-- name: SetIssueProjects :one
+UPDATE issues
+SET projects   = coalesce(sqlc.narg('projects')::TEXT[], '{}'),
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: ListProjects :many
+-- The projects issues have, the most used first.
+SELECT project::TEXT AS project
+FROM issues,
+     unnest(projects) AS project
+GROUP BY project
+ORDER BY count(*) DESC, project;
+
+-- name: TouchUpIssue :one
+-- The description the AI touched up. The first description as it was written stays the original.
+UPDATE issues
+SET description          = $2,
+    original_description = coalesce(original_description, sqlc.arg('original')::TEXT),
+    updated_at           = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: RestoreIssueDescription :one
+UPDATE issues
+SET description          = original_description,
+    original_description = NULL,
+    updated_at           = now()
+WHERE id = $1
+  AND original_description IS NOT NULL
+RETURNING *;

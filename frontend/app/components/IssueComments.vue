@@ -106,7 +106,11 @@ async function deleteComment() {
           <div class="mb-1 flex items-center gap-2 text-xs text-dimmed">
             <span class="font-medium text-muted">{{ author(comment) }}</span>
             <UBadge v-if="comment.via_share" label="via share link" color="info" variant="subtle" size="sm" />
+            <UBadge v-if="comment.via_bot" label="bot" icon="i-lucide-bot" color="primary" variant="subtle" size="sm" />
             <span>{{ formatDate(comment.created_at) }}</span>
+            <a v-if="comment.source_url" :href="comment.source_url" target="_blank" rel="noopener" class="flex items-center gap-1 hover:text-default">
+              <UIcon name="i-lucide-message-square-share" />From a Discord message
+            </a>
             <UButton
               v-if="!shared"
               size="xs"

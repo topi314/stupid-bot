@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/oauth2"
 	"github.com/topi314/tint"
 
+	"github.com/topi314/stupid-bot/internal/ai"
 	"github.com/topi314/stupid-bot/internal/db"
 	"github.com/topi314/stupid-bot/internal/translate"
 )
@@ -30,13 +31,17 @@ type Bot struct {
 	Discord    *bot.Client
 	Database   *db.DB
 	Translator *translate.Translator
-	Commands   []discord.ApplicationCommandCreate
-	server     *http.Server
-	names      *nameCache
+	// AI suggests titles and projects for issues, nil when ai.url isn't set.
+	AI       *ai.Client
+	Commands []discord.ApplicationCommandCreate
+	server   *http.Server
+	names    *nameCache
 	// attachments downloads and keeps the files of the messages notes and issues are made from.
 	attachments *attachmentStore
 	// oauth logs in with Discord to read the names of your servers, nil when it isn't set up.
 	oauth *oauth2.Client
+	// dms are the DM channels notifications are sent in.
+	dms dmChannels
 	// mcpCodes are the OAuth authorization codes MCP clients trade for tokens.
 	mcpCodes *mcpCodes
 	ctx      context.Context
@@ -87,6 +92,7 @@ func New(cfg Config, version string, commit string) (*Bot, error) {
 		Discord:     client,
 		Database:    database,
 		Translator:  translate.New(),
+		AI:          ai.New(cfg.AI),
 		names:       newNameCache(),
 		attachments: newAttachmentStore(),
 	}, nil
