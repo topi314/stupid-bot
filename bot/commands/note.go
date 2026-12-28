@@ -2,12 +2,14 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
@@ -30,11 +32,21 @@ func (c *commands) noteCommand(data discord.SlashCommandInteractionData, e *hand
 		return e.CreateMessage(createError("failed to get note", err))
 	}
 
+	return c.sendNote(e.Ctx, e, note, private)
+}
+
+// noteResponder answers an interaction with a note, a command or a component.
+type noteResponder interface {
+	DeferCreateMessage(ephemeral bool, opts ...rest.RequestOpt) error
+	UpdateInteractionResponse(messageUpdate discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
+}
+
+// sendNote answers with a note's text and files.
+func (c *commands) sendNote(ctx context.Context, e noteResponder, note dbsqlc.Note, private bool) error {
 	// Sending the attachments along can take longer than the 3 seconds Discord waits for an answer.
-	if err = e.DeferCreateMessage(private); err != nil {
+	if err := e.DeferCreateMessage(private); err != nil {
 		return err
 	}
-
 	content := note.Content
 	var files []*discord.File
 	if len(content) > 2000 {
@@ -45,7 +57,7 @@ func (c *commands) noteCommand(data discord.SlashCommandInteractionData, e *hand
 		})
 	}
 
-	attachments, err := c.Database.ListNoteAttachments(e.Ctx, []int64{note.ID})
+	attachments, err := c.Database.ListNoteAttachments(ctx, []int64{note.ID})
 	if err != nil {
 		_, err = e.UpdateInteractionResponse(updateError("failed to get the note's attachments", err))
 		return err
@@ -198,14 +210,9 @@ func attachmentSummary(saved int, failed []string) string {
 func (c *commands) notesUserCommand(data discord.UserCommandInteractionData, e *handler.CommandEvent) error {
 	userID := int64(data.TargetID())
 
-	notes, err := c.Database.ListNotes(e.Ctx, dbsqlc.ListNotesParams{
-		UserID: &userID,
+	return c.noteList(e, "for "+data.TargetUser().Mention(), func(ctx context.Context) ([]dbsqlc.Note, error) {
+		return c.Database.ListNotes(ctx, dbsqlc.ListNotesParams{UserID: &userID})
 	})
-	if err != nil {
-		return e.CreateMessage(createError("failed to get notes", err))
-	}
-
-	return e.CreateMessage(createMsg(formatNotes(notes)))
 }
 
 func (c *commands) noteCreateCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -250,25 +257,25 @@ func (c *commands) noteDeleteCommand(data discord.SlashCommandInteractionData, e
 
 func (c *commands) noteListCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	var params dbsqlc.ListNotesParams
+	var filters []string
 	if currentGuild, ok := data.OptBool("current-guild"); ok && currentGuild && e.GuildID() != nil {
 		id := int64(*e.GuildID())
 		params.GuildID = &id
+		filters = append(filters, "in this server")
 	}
 	if channel, ok := data.OptChannel("channel"); ok {
 		id := int64(channel.ID)
 		params.ChannelID = &id
+		filters = append(filters, "in "+discord.ChannelMention(channel.ID))
 	}
 	if user, ok := data.OptUser("user"); ok {
 		id := int64(user.ID)
 		params.UserID = &id
+		filters = append(filters, "for "+user.Mention())
 	}
-
-	notes, err := c.Database.ListNotes(e.Ctx, params)
-	if err != nil {
-		return e.CreateMessage(createError("failed to get notes", err))
-	}
-
-	return e.CreateMessage(createMsg(formatNotes(notes)))
+	return c.noteList(e, strings.Join(filters, " · "), func(ctx context.Context) ([]dbsqlc.Note, error) {
+		return c.Database.ListNotes(ctx, params)
+	})
 }
 
 func (c *commands) noteSearchCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -300,12 +307,25 @@ func (c *commands) noteSearchCommand(data discord.SlashCommandInteractionData, e
 		return e.CreateMessage(createMsg("at least one of name, content, guild, channel or user must be provided"))
 	}
 
-	notes, err := c.Database.SearchNotes(e.Ctx, params)
-	if err != nil {
-		return e.CreateMessage(createError("failed to search notes", err))
+	var filters []string
+	if params.Name != nil {
+		filters = append(filters, fmt.Sprintf("named like “%s”", *params.Name))
 	}
-
-	return e.CreateMessage(createMsg(formatNotes(notes)))
+	if params.Content != nil {
+		filters = append(filters, fmt.Sprintf("with “%s”", *params.Content))
+	}
+	if params.ChannelID != nil {
+		filters = append(filters, "in "+discord.ChannelMention(snowflake.ID(*params.ChannelID)))
+	}
+	if params.UserID != nil {
+		filters = append(filters, "for "+discord.UserMention(snowflake.ID(*params.UserID)))
+	}
+	if params.GuildID != nil {
+		filters = append(filters, "in a server")
+	}
+	return c.noteList(e, strings.Join(filters, " · "), func(ctx context.Context) ([]dbsqlc.Note, error) {
+		return c.Database.SearchNotes(ctx, params)
+	})
 }
 
 func guildID(id *snowflake.ID) int64 {
@@ -313,17 +333,4 @@ func guildID(id *snowflake.ID) int64 {
 		return 0
 	}
 	return int64(*id)
-}
-
-func formatNotes(notes []dbsqlc.Note) string {
-	if len(notes) == 0 {
-		return "No notes found."
-	}
-
-	var sb strings.Builder
-	sb.WriteString("**Notes:**\n")
-	for _, note := range notes {
-		_, _ = fmt.Fprintf(&sb, "%s: %s\n", note.Name, note.Content)
-	}
-	return sb.String()
 }

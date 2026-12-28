@@ -12,6 +12,8 @@ import (
 
 type commands struct {
 	*bot.Bot
+	// lists are the filters of the lists the bot sent, for paging through them.
+	lists listStore
 }
 
 // New returns the router which handles all interactions.
@@ -56,6 +58,14 @@ func New(b *bot.Bot) handler.Router {
 		r.ButtonComponent("/", c.issueReplyButton)
 		r.Modal("/send", c.issueReplyModal)
 	})
+	r.Route("/issue-list/{list}", func(r handler.Router) {
+		r.ButtonComponent("/page/{page}", c.issueListPageButton)
+		r.SelectMenuComponent("/status", c.issueListStatusSelect)
+	})
+	r.SelectMenuComponent("/issue-show", c.issueShowSelect)
+	r.ButtonComponent("/note-list/{list}/page/{page}", c.noteListPageButton)
+	r.SelectMenuComponent("/note-send", c.noteSendSelect)
+	r.ButtonComponent("/issue-status/{issue_id}/{status}", c.issueStatusButton)
 	r.Route("/issue-ai/{issue_id}", func(r handler.Router) {
 		r.ButtonComponent("/touch-up", c.issueTouchUpButton)
 		r.ButtonComponent("/restore", c.issueRestoreButton)

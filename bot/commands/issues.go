@@ -1,12 +1,11 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
@@ -137,52 +136,6 @@ func issueReply(data discord.SlashCommandInteractionData, content string) discor
 	}
 }
 
-// issueEmbed shows an issue, its title linking to its page on the website when that is set up.
-func (c *commands) issueEmbed(issue dbsqlc.Issue) discord.Embed {
-	description := issue.Description
-	if description == "" {
-		description = "*No description*"
-	}
-
-	fields := []discord.EmbedField{
-		{Name: "Status", Value: fmt.Sprintf("%s %s", issues.StatusEmoji(issue.Status), issues.StatusLabel(issue.Status)), Inline: boolPtr(true)},
-		{Name: "Created", Value: discord.FormattedTimestampMention(issue.CreatedAt.Time.Unix(), discord.TimestampStyleRelative), Inline: boolPtr(true)},
-	}
-	if issue.CreatedBy != 0 {
-		fields = append(fields, discord.EmbedField{Name: "By", Value: discord.UserMention(snowflake.ID(issue.CreatedBy)), Inline: boolPtr(true)})
-	}
-	if len(issue.Projects) > 0 {
-		fields = append(fields, discord.EmbedField{Name: "Projects", Value: projectList(issue.Projects), Inline: boolPtr(true)})
-	}
-	if len(issue.Labels) > 0 {
-		fields = append(fields, discord.EmbedField{Name: "Labels", Value: projectList(issue.Labels), Inline: boolPtr(true)})
-	}
-	if issue.SourceURL != nil {
-		fields = append(fields, discord.EmbedField{Name: "From", Value: "[The message](" + *issue.SourceURL + ")", Inline: boolPtr(true)})
-	}
-	if issue.ClosedAt.Valid {
-		fields = append(fields, discord.EmbedField{Name: "Closed", Value: discord.FormattedTimestampMention(issue.ClosedAt.Time.Unix(), discord.TimestampStyleRelative), Inline: boolPtr(true)})
-	}
-
-	var url string
-	if base := strings.TrimSuffix(c.Config.OAuth.PublicURL, "/"); base != "" {
-		url = fmt.Sprintf("%s/issues/%d", base, issue.ID)
-	}
-	// Discord has one colour per embed, so it is the first project's.
-	var color int
-	if len(issue.Projects) > 0 {
-		color = issues.TagColor(issue.Projects[0])
-	}
-	return discord.Embed{
-		Color:       color,
-		URL:         url,
-		Title:       fmt.Sprintf("#%d %s", issue.ID, issue.Title),
-		Description: description,
-		Fields:      fields,
-		Timestamp:   timePtr(issue.UpdatedAt.Time),
-	}
-}
-
 // projectList shows projects or labels like `bot` `website`.
 func projectList(projects []string) string {
 	quoted := make([]string, len(projects))
@@ -190,14 +143,6 @@ func projectList(projects []string) string {
 		quoted[i] = "`" + strings.ReplaceAll(project, "`", "'") + "`"
 	}
 	return strings.Join(quoted, " ")
-}
-
-func boolPtr(b bool) *bool {
-	return &b
-}
-
-func timePtr(t time.Time) *time.Time {
-	return &t
 }
 
 func (c *commands) issueCreateCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -226,63 +171,17 @@ func (c *commands) issueCreateCommand(data discord.SlashCommandInteractionData, 
 		_, err = e.UpdateInteractionResponse(updateError("failed to create issue", err))
 		return err
 	}
-	_, err = e.UpdateInteractionResponse(c.createdIssueUpdate(issue, result, ""))
+	_, err = e.UpdateInteractionResponse(c.createdIssueUpdate(e.Ctx, issue, result, ""))
 	return err
 }
 
-// createdIssueUpdate is the reply to a new issue: what the AI did, the issue and its Touch up button.
-func (c *commands) createdIssueUpdate(issue dbsqlc.Issue, result bot.IssueAI, extra string) discord.MessageUpdate {
-	content := "Issue created!" + extra
+// createdIssueUpdate is the reply to a new issue: what the AI did, and the issue's card.
+func (c *commands) createdIssueUpdate(ctx context.Context, issue dbsqlc.Issue, result bot.IssueAI, extra string) discord.MessageUpdate {
+	content := "✅ Issue created!" + extra
 	if summary := result.Summary(); summary != "" {
 		content += "\n-# " + summary
 	}
-	return c.issueMessageUpdate(issue, content)
-}
-
-func (c *commands) issueListCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	status, _ := data.OptString("status")
-	project := strings.TrimPrefix(strings.TrimSpace(data.String("project")), "#")
-	label := strings.TrimPrefix(strings.TrimSpace(data.String("label")), "#")
-
-	var filter *string
-	if issues.ValidStatus(status) {
-		filter = &status
-	}
-	list, err := c.Database.ListIssues(e.Ctx, filter)
-	if err != nil {
-		return e.CreateMessage(createError("failed to list issues", err))
-	}
-
-	var sb strings.Builder
-	shown := 0
-	for _, issue := range list {
-		// Without a status, list everything that still needs doing.
-		if status == "" && issue.Status == issues.StatusClosed {
-			continue
-		}
-		if project != "" && !slices.ContainsFunc(issue.Projects, func(p string) bool { return strings.EqualFold(p, project) }) {
-			continue
-		}
-		if label != "" && !slices.ContainsFunc(issue.Labels, func(l string) bool { return strings.EqualFold(l, label) }) {
-			continue
-		}
-		line := fmt.Sprintf("%s **#%d** %s", issues.StatusEmoji(issue.Status), issue.ID, issue.Title)
-		if tags := append(slices.Clone(issue.Projects), issue.Labels...); len(tags) > 0 {
-			line += " " + projectList(tags)
-		}
-		line += "\n"
-		if sb.Len()+len(line) > 1900 {
-			_, _ = fmt.Fprintf(&sb, "…and more, see the website for all of them.")
-			break
-		}
-		sb.WriteString(line)
-		shown++
-	}
-	if shown == 0 {
-		return e.CreateMessage(issueReply(data, "No issues found."))
-	}
-
-	return e.CreateMessage(issueReply(data, "**Issues:**\n"+sb.String()))
+	return v2Update(c.issueMessage(ctx, issue, content)...)
 }
 
 func (c *commands) issueShowCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
@@ -291,22 +190,18 @@ func (c *commands) issueShowCommand(data discord.SlashCommandInteractionData, e 
 		return err
 	}
 
-	return e.CreateMessage(discord.MessageCreate{
-		Embeds:     []discord.Embed{c.issueEmbed(issue)},
-		Components: c.issueComponents(issue),
-		Flags:      issueFlags(data),
-	})
+	return e.CreateMessage(v2Message(issueFlags(data) == discord.MessageFlagEphemeral, c.issueMessage(e.Ctx, issue, "")...))
 }
 
 func (c *commands) issueCloseCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return c.setIssueStatus(data, e, issues.StatusClosed, "Issue closed!")
+	return c.setIssueStatus(data, e, issues.StatusClosed)
 }
 
 func (c *commands) issueReopenCommand(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	return c.setIssueStatus(data, e, issues.StatusOpen, "Issue reopened!")
+	return c.setIssueStatus(data, e, issues.StatusOpen)
 }
 
-func (c *commands) setIssueStatus(data discord.SlashCommandInteractionData, e *handler.CommandEvent, status string, content string) error {
+func (c *commands) setIssueStatus(data discord.SlashCommandInteractionData, e *handler.CommandEvent, status string) error {
 	issue, ok, err := c.issueFromOption(data, e)
 	if !ok {
 		return err
@@ -325,11 +220,8 @@ func (c *commands) setIssueStatus(data discord.SlashCommandInteractionData, e *h
 	}
 	c.NotifyStatus(issue, from, bot.UserActor(e.User().ID))
 
-	return e.CreateMessage(discord.MessageCreate{
-		Content: content,
-		Embeds:  []discord.Embed{c.issueEmbed(issue)},
-		Flags:   issueFlags(data),
-	})
+	note := fmt.Sprintf("%s %s.", issues.StatusEmoji(issue.Status), statusDone(issue.Status, from))
+	return e.CreateMessage(v2Message(issueFlags(data) == discord.MessageFlagEphemeral, c.issueMessage(e.Ctx, issue, note)...))
 }
 
 // issueFromOption looks up the issue the issue option names. When it returns false, it already answered the interaction.
@@ -482,7 +374,7 @@ func (c *commands) issueCreateModal(e *handler.ModalEvent) error {
 		saved, failed := c.SaveAttachments(e.Ctx, bot.IssueOwner(issue.ID), attachments)
 		extra = attachmentSummary(saved, failed)
 	}
-	_, err = e.UpdateInteractionResponse(c.createdIssueUpdate(issue, result, extra))
+	_, err = e.UpdateInteractionResponse(c.createdIssueUpdate(e.Ctx, issue, result, extra))
 	return err
 }
 

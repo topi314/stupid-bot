@@ -14,21 +14,6 @@ import (
 	"github.com/topi314/stupid-bot/internal/db/dbsqlc"
 )
 
-// issueComponents are the AI's buttons under an issue, when it is set up: Touch up, and Restore when it was touched up.
-func (c *commands) issueComponents(issue dbsqlc.Issue) []discord.LayoutComponent {
-	if c.AI == nil {
-		return []discord.LayoutComponent{}
-	}
-	buttons := []discord.ActionRowSubComponent{
-		// Just the icon: the AI touches up the title, description, projects and labels.
-		discord.NewSecondaryButton("", fmt.Sprintf("/issue-ai/%d/touch-up", issue.ID)).WithEmoji(discord.ComponentEmoji{Name: "✨"}),
-	}
-	if issue.OriginalDescription != nil {
-		buttons = append(buttons, discord.NewSecondaryButton("Restore original text", fmt.Sprintf("/issue-ai/%d/restore", issue.ID)))
-	}
-	return []discord.LayoutComponent{discord.NewActionRow(buttons...)}
-}
-
 // issueTouchUpButton lets the AI touch up the issue's title, description and projects, and updates the message the button
 // is on.
 func (c *commands) issueTouchUpButton(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
@@ -54,7 +39,7 @@ func (c *commands) issueTouchUpButton(_ discord.ButtonInteractionData, e *handle
 	if !changed {
 		content = "✨ The AI found nothing to touch up."
 	}
-	_, err = e.UpdateInteractionResponse(c.issueMessageUpdate(issue, content))
+	_, err = e.UpdateInteractionResponse(v2Update(c.issueMessage(e.Ctx, issue, content)...))
 	return err
 }
 
@@ -71,25 +56,13 @@ func (c *commands) issueRestoreButton(_ discord.ButtonInteractionData, e *handle
 	if err != nil {
 		return e.CreateMessage(createError("failed to restore the description", err))
 	}
-	return e.UpdateMessage(c.issueMessageUpdate(issue, "The original text is back."))
-}
-
-// issueMessageUpdate shows an issue as it is now, with its buttons.
-func (c *commands) issueMessageUpdate(issue dbsqlc.Issue, content string) discord.MessageUpdate {
-	embeds := []discord.Embed{c.issueEmbed(issue)}
-	components := c.issueComponents(issue)
-	return discord.MessageUpdate{
-		Content:    &content,
-		Embeds:     &embeds,
-		Components: &components,
-	}
+	return e.UpdateMessage(v2Update(c.issueMessage(e.Ctx, issue, "↩️ The original description is back.")...))
 }
 
 // issueFromVars looks up the issue in the button's ID. When it returns false, it already answered the interaction.
 func (c *commands) issueFromVars(e *handler.ComponentEvent) (dbsqlc.Issue, bool, error) {
-	// Replies that aren't private show the buttons to everyone in the channel, but they are only for who made them.
-	if metadata := e.Message.InteractionMetadata; metadata != nil && metadata.User.ID != e.User().ID {
-		return dbsqlc.Issue{}, false, e.CreateMessage(createMsg("Only " + metadata.User.Mention() + " can use these buttons."))
+	if ok, err := c.ownMessage(e); !ok {
+		return dbsqlc.Issue{}, false, err
 	}
 	id, err := strconv.ParseInt(e.Vars["issue_id"], 10, 64)
 	if err != nil {

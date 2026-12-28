@@ -88,25 +88,28 @@ func (b *Bot) recipients(actor Actor) []snowflake.ID {
 	return recipients
 }
 
+// notification is what a DM says: what happened, like "topi commented", and what goes below the issue's title, like the
+// comment.
+type notification struct {
+	what string
+	body string
+}
+
 // NotifyNewIssue tells the users about a new issue.
 func (b *Bot) NotifyNewIssue(issue dbsqlc.Issue, actor Actor) {
-	b.notify(issue.ID, actor, func(ctx context.Context) discord.Embed {
-		embed := b.notificationEmbed(issue, b.actorName(ctx, actor)+" created an issue")
-		embed.Description = shortText(issue.Description, 1000)
-		return embed
+	b.notify(issue, actor, func(ctx context.Context) notification {
+		return notification{what: "🆕 " + b.actorName(ctx, actor) + " created an issue", body: shortText(issue.Description, 1500)}
 	})
 }
 
 // NotifyComment tells the users about a new comment, with files saying how many files it has.
 func (b *Bot) NotifyComment(issue dbsqlc.Issue, comment dbsqlc.IssueComment, files int, actor Actor) {
-	b.notify(issue.ID, actor, func(ctx context.Context) discord.Embed {
-		embed := b.notificationEmbed(issue, b.actorName(ctx, actor)+" commented")
-		description := shortText(comment.Content, 1000)
+	b.notify(issue, actor, func(ctx context.Context) notification {
+		body := shortText(comment.Content, 1500)
 		if files > 0 {
-			description += fmt.Sprintf("\n-# 📎 %d %s", files, plural(files, "file", "files"))
+			body += fmt.Sprintf("\n-# 📎 %d %s", files, plural(files, "file", "files"))
 		}
-		embed.Description = strings.TrimSpace(description)
-		return embed
+		return notification{what: "💬 " + b.actorName(ctx, actor) + " commented", body: strings.TrimSpace(body)}
 	})
 }
 
@@ -115,7 +118,7 @@ func (b *Bot) NotifyStatus(issue dbsqlc.Issue, from string, actor Actor) {
 	if from == issue.Status {
 		return
 	}
-	b.notify(issue.ID, actor, func(ctx context.Context) discord.Embed {
+	b.notify(issue, actor, func(ctx context.Context) notification {
 		verb := "changed the status of"
 		switch issue.Status {
 		case issues.StatusClosed:
@@ -127,14 +130,15 @@ func (b *Bot) NotifyStatus(issue dbsqlc.Issue, from string, actor Actor) {
 				verb = "reopened"
 			}
 		}
-		embed := b.notificationEmbed(issue, b.actorName(ctx, actor)+" "+verb+" an issue")
-		embed.Description = fmt.Sprintf("%s %s → %s %s", issues.StatusEmoji(from), issues.StatusLabel(from), issues.StatusEmoji(issue.Status), issues.StatusLabel(issue.Status))
-		return embed
+		return notification{
+			what: issues.StatusEmoji(issue.Status) + " " + b.actorName(ctx, actor) + " " + verb + " an issue",
+			body: fmt.Sprintf("%s %s → %s %s", issues.StatusEmoji(from), issues.StatusLabel(from), issues.StatusEmoji(issue.Status), issues.StatusLabel(issue.Status)),
+		}
 	})
 }
 
-// notify sends the embed about the issue to everyone who should hear about what the actor did, in the background.
-func (b *Bot) notify(issueID int64, actor Actor, embed func(ctx context.Context) discord.Embed) {
+// notify sends a DM about the issue to everyone who should hear about what the actor did, in the background.
+func (b *Bot) notify(issue dbsqlc.Issue, actor Actor, what func(ctx context.Context) notification) {
 	recipients := b.recipients(actor)
 	if len(recipients) == 0 || b.Discord == nil {
 		return
@@ -142,13 +146,7 @@ func (b *Bot) notify(issueID int64, actor Actor, embed func(ctx context.Context)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		message := discord.MessageCreate{
-			Embeds: []discord.Embed{embed(ctx)},
-			// Reply opens a form to comment on the issue right from the DM.
-			Components: []discord.LayoutComponent{
-				discord.NewActionRow(discord.NewPrimaryButton("💬 Reply", fmt.Sprintf("/issue-reply/%d", issueID))),
-			},
-		}
+		message := b.notificationMessage(issue, what(ctx))
 		for _, recipient := range recipients {
 			if err := b.sendDM(recipient, message); err != nil {
 				slog.Warn("failed to send notification", slog.String("user_id", recipient.String()), tint.Err(err))
@@ -178,22 +176,30 @@ func (b *Bot) sendDM(userID snowflake.ID, message discord.MessageCreate) error {
 	return err
 }
 
-// notificationEmbed shows an issue with what happened to it, linking to its page when the website has a public URL.
-func (b *Bot) notificationEmbed(issue dbsqlc.Issue, what string) discord.Embed {
-	var url string
-	if base := b.publicBase(); base != "" {
-		url = fmt.Sprintf("%s/issues/%d", base, issue.ID)
+// notificationMessage shows what happened to an issue in a container in its colour, with Reply, which opens a form to
+// comment on it right from the DM, and a link to its page when the website has a public URL.
+func (b *Bot) notificationMessage(issue dbsqlc.Issue, n notification) discord.MessageCreate {
+	title := fmt.Sprintf("### %s #%d %s", issues.StatusEmoji(issue.Status), issue.ID, shortText(issue.Title, 200))
+	buttons := []discord.ActionRowSubComponent{
+		discord.NewPrimaryButton("Reply", fmt.Sprintf("/issue-reply/%d", issue.ID)).WithEmoji(discord.ComponentEmoji{Name: "💬"}),
 	}
-	var color int
+	if base := b.publicBase(); base != "" {
+		buttons = append(buttons, discord.NewLinkButton("Open", fmt.Sprintf("%s/issues/%d", base, issue.ID)))
+	}
+	components := []discord.ContainerSubComponent{discord.NewTextDisplay("-# " + shortText(n.what, 200) + "\n" + title)}
+	if n.body != "" {
+		components = append(components, discord.NewTextDisplay(n.body))
+	}
+	components = append(components, discord.NewActionRow(buttons...))
+
+	color := 0x23a55a
 	if len(issue.Projects) > 0 {
 		color = issues.TagColor(issue.Projects[0])
 	}
-	return discord.Embed{
-		Author:    &discord.EmbedAuthor{Name: shortText(what, 256)},
-		Title:     shortText(fmt.Sprintf("%s #%d %s", issues.StatusEmoji(issue.Status), issue.ID, issue.Title), 256),
-		URL:       url,
-		Color:     color,
-		Timestamp: timePtr(time.Now()),
+	return discord.MessageCreate{
+		Components:      []discord.LayoutComponent{discord.NewContainer(components...).WithAccentColor(color)},
+		Flags:           discord.MessageFlagIsComponentsV2,
+		AllowedMentions: &discord.AllowedMentions{},
 	}
 }
 
@@ -215,8 +221,4 @@ func plural(n int, one string, many string) string {
 		return one
 	}
 	return many
-}
-
-func timePtr(t time.Time) *time.Time {
-	return &t
 }
