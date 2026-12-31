@@ -31,6 +31,14 @@ func (b *Bot) routes() (http.Handler, error) {
 		mux.HandleFunc("POST /oauth/token", b.handleToken)
 		mux.Handle("/mcp", b.mcpHandler())
 	}
+	// The proxy in front of the previews asks whether requests may go through, see preview.go.
+	if b.previewsEnabled() {
+		mux.HandleFunc("/api/preview/auth", b.handlePreviewAuth)
+		mux.HandleFunc("GET /api/preview/login", b.handlePreviewLogin)
+		mux.HandleFunc("GET /api/preview-shares", b.handlePreviewShares)
+		mux.HandleFunc("POST /api/preview-shares", b.handleCreatePreviewShare)
+		mux.HandleFunc("DELETE /api/preview-shares/{share}", b.handleDeletePreviewShare)
+	}
 	mux.HandleFunc("GET /api/discord/login", b.handleDiscordLogin)
 	mux.HandleFunc("GET /api/discord/callback", b.handleDiscordCallback)
 	mux.HandleFunc("POST /api/discord/logout", b.handleLogout)

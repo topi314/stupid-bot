@@ -86,12 +86,14 @@ func (b *Bot) sessionUser(r *http.Request) (snowflake.ID, bool) {
 	return userID, slices.Contains(b.Config.OAuth.AllowedUsers, userID)
 }
 
-// publicPath is what works without logging in: the website's files, logging in and shared issues.
+// publicPath is what works without logging in: the website's files, logging in, shared issues and the preview checks,
+// which check logins themselves.
 func publicPath(path string) bool {
 	return !strings.HasPrefix(path, "/api/") ||
 		path == "/api/health" ||
 		path == "/api/me" ||
 		strings.HasPrefix(path, "/api/discord/") ||
+		strings.HasPrefix(path, "/api/preview/") ||
 		strings.HasPrefix(path, "/api/shared/")
 }
 

@@ -39,9 +39,11 @@ type issueResponse struct {
 	ShareCode *string `json:"share_code"`
 	// PreviewURL is where the work on the issue can be tried out, like a dev server an agent made reachable.
 	PreviewURL *string `json:"preview_url"`
+	// PreviewShare is the newest working preview share of the issue, which lets people without a login into its preview.
+	PreviewShare *previewShareResponse `json:"preview_share,omitempty"`
 }
 
-func newIssueResponse(issue dbsqlc.Issue) issueResponse {
+func (b *Bot) newIssueResponse(issue dbsqlc.Issue) issueResponse {
 	response := issueResponse{
 		ID:                  issue.ID,
 		Title:               issue.Title,
@@ -130,13 +132,21 @@ func (b *Bot) issueResponses(ctx context.Context, list []dbsqlc.Issue) ([]issueR
 	for _, count := range commentCounts {
 		comments[count.IssueID] = count.Count
 	}
+	previewShares, err := b.issuePreviewShares(ctx, ids)
+	if err != nil {
+		return nil, names{}, err
+	}
 
 	response := make([]issueResponse, 0, len(list))
 	var request nameRequest
 	for _, issue := range list {
-		issueResponse := newIssueResponse(issue)
+		issueResponse := b.newIssueResponse(issue)
 		issueResponse.Attachments = byIssue[issue.ID]
 		issueResponse.Comments = comments[issue.ID]
+		if share, ok := previewShares[issue.ID]; ok {
+			response := newPreviewShareResponse(share)
+			issueResponse.PreviewShare = &response
+		}
 		response = append(response, issueResponse)
 		request.user(issue.CreatedBy)
 		request.mentions(issue.Title)
@@ -190,7 +200,7 @@ func (b *Bot) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		b.internalError(w, r, "failed to create issue", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, createdIssueResponse{issueResponse: newIssueResponse(issue), AI: result})
+	writeJSON(w, http.StatusCreated, createdIssueResponse{issueResponse: b.newIssueResponse(issue), AI: result})
 }
 
 type createdIssueResponse struct {
@@ -240,7 +250,7 @@ func (b *Bot) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.NotifyStatus(issue, old.Status, b.websiteActor(r))
-	writeJSON(w, http.StatusOK, newIssueResponse(issue))
+	writeJSON(w, http.StatusOK, b.newIssueResponse(issue))
 }
 
 func (b *Bot) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
@@ -312,7 +322,7 @@ func (b *Bot) handleTouchUpIssue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "The AI couldn't touch it up, please try again")
 		return
 	}
-	writeJSON(w, http.StatusOK, touchedUpResponse{issueResponse: newIssueResponse(issue), Changed: changed})
+	writeJSON(w, http.StatusOK, touchedUpResponse{issueResponse: b.newIssueResponse(issue), Changed: changed})
 }
 
 type touchedUpResponse struct {
@@ -337,7 +347,7 @@ func (b *Bot) handleRestoreIssueDescription(w http.ResponseWriter, r *http.Reque
 		b.internalError(w, r, "failed to restore issue description", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newIssueResponse(issue))
+	writeJSON(w, http.StatusOK, b.newIssueResponse(issue))
 }
 
 // websiteActor is who is logged in on the website, for the notifications.

@@ -41,7 +41,8 @@ func (b *Bot) mcpHandler() http.Handler {
 			"including its comments and files (get_attachment), and mark it in_progress with update_issue. Keep the issue " +
 			"up to date with comment_on_issue, which can attach files like screenshots, logs or patches. When the work has " +
 			"something to try out in a browser and you can make it reachable, for example with a dev-expose command, set " +
-			"the link as the issue's preview_url with update_issue: the user gets it as a button in Discord. When something is " +
+			"the link as the issue's preview_url with update_issue: the user gets it as a button in Discord. Previews need a " +
+			"login, share_preview makes a link for people without one when asked to. When something is " +
 			"unclear, ask in a comment and wait for the answer with wait_for_issue_comment, calling it again when it times out. When done, comment " +
 			"what was done and close it by setting the status to closed.",
 	})
@@ -142,6 +143,8 @@ type mcpIssue struct {
 	ShareURL            string     `json:"share_url,omitempty"`
 	// PreviewURL is where the work on the issue can be tried out, like a dev server.
 	PreviewURL string `json:"preview_url,omitempty"`
+	// PreviewShareURL is the link of the issue's newest preview share, which lets people without a login in.
+	PreviewShareURL string `json:"preview_share_url,omitempty"`
 	// SourceURL is the Discord message the issue was made from.
 	SourceURL   string          `json:"source_url,omitempty"`
 	Comments    int64           `json:"comment_count"`
@@ -316,6 +319,12 @@ func (b *Bot) addMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_comment", Description: "Deletes a comment of an issue and its attachments for good.", Annotations: destructive}, b.toolDeleteComment)
 	mcp.AddTool(server, &mcp.Tool{Name: "share_issue", Description: "Shares an issue with a link anyone can open without logging in, where they can read and comment on it, or turns the link off.", Annotations: changes}, b.toolShareIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_issue", Description: "Deletes an issue with its comments and attachments for good. Closing it keeps it around instead.", Annotations: destructive}, b.toolDeleteIssue)
+
+	if b.previewsEnabled() {
+		mcp.AddTool(server, &mcp.Tool{Name: "share_preview", Description: "Makes a link that lets people without a login into a preview, like a dev server made reachable with dev-expose, for an issue or not. Each share has its own random code and can run out.", Annotations: changes}, b.toolSharePreview)
+		mcp.AddTool(server, &mcp.Tool{Name: "list_preview_shares", Description: "Lists the preview shares with their links.", Annotations: readOnly}, b.toolListPreviewShares)
+		mcp.AddTool(server, &mcp.Tool{Name: "unshare_preview", Description: "Deletes a preview share, so its link and who came in with it can't get in anymore.", Annotations: destructive}, b.toolUnsharePreview)
+	}
 
 	mcp.AddTool(server, &mcp.Tool{Name: "get_attachment", Description: "Gets a file of a note, issue or comment by its key. Images come back as images, text files as text and other files as their data.", Annotations: readOnly}, b.toolGetAttachment)
 
@@ -655,6 +664,9 @@ func (b *Bot) getIssueResult(ctx context.Context, id int64) (*mcp.CallToolResult
 		return nil, nil, err
 	}
 	out := b.mcpIssue(issue, names, responses[0].Comments, responses[0].Attachments)
+	if responses[0].PreviewShare != nil {
+		out.PreviewShareURL = responses[0].PreviewShare.Link
+	}
 
 	comments, err := b.Database.ListComments(ctx, id)
 	if err != nil {

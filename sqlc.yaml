@@ -16,3 +16,4 @@ overrides:
     rename:
       source_url: SourceURL
       preview_url: PreviewURL
+      url: URL

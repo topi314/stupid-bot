@@ -105,3 +105,15 @@ type OauthToken struct {
 	ExpiresAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
 }
+
+type PreviewShare struct {
+	ID        int64
+	Code      string
+	URL       string
+	Host      string
+	Name      string
+	IssueID   *int64
+	CreatedBy int64
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}

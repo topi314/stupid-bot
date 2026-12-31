@@ -50,11 +50,12 @@ type Config struct {
 	Storage       StorageConfig       `toml:"storage"`
 	AI            ai.Config           `toml:"ai"`
 	Notifications NotificationsConfig `toml:"notifications"`
+	Preview       PreviewConfig       `toml:"preview"`
 	Database      db.Config           `toml:"database"`
 }
 
 func (c Config) String() string {
-	return fmt.Sprintf("\n Log: %s\n Bot: %s\n Server: %s\n OAuth: %s\n Storage: %s\n AI: %s\n Notifications: %s\n Database: %s\n",
+	return fmt.Sprintf("\n Log: %s\n Bot: %s\n Server: %s\n OAuth: %s\n Storage: %s\n AI: %s\n Notifications: %s\n Preview: %s\n Database: %s\n",
 		c.Log,
 		c.Bot,
 		c.Server,
@@ -62,6 +63,7 @@ func (c Config) String() string {
 		c.Storage,
 		c.AI,
 		c.Notifications,
+		c.Preview,
 		c.Database,
 	)
 }

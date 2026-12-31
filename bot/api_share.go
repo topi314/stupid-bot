@@ -32,7 +32,7 @@ func (b *Bot) handleShareIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, newIssueResponse(issue))
+	writeJSON(w, http.StatusOK, b.newIssueResponse(issue))
 }
 
 func (b *Bot) handleUnshareIssue(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +50,7 @@ func (b *Bot) handleUnshareIssue(w http.ResponseWriter, r *http.Request) {
 		b.internalError(w, r, "failed to unshare issue", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newIssueResponse(issue))
+	writeJSON(w, http.StatusOK, b.newIssueResponse(issue))
 }
 
 type sharedIssueResponse struct {
@@ -90,9 +90,19 @@ func (b *Bot) handleSharedIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := newIssueResponse(issue)
-	// Previews are dev servers behind a login, nothing for the people the issue is shared with.
+	response := b.newIssueResponse(issue)
+	// The preview is behind a login. The people the issue is shared with only get to it when it has a preview share,
+	// whose link lets them in.
 	response.PreviewURL = nil
+	previewShares, err := b.issuePreviewShares(r.Context(), []int64{issue.ID})
+	if err != nil {
+		b.internalError(w, r, "failed to list preview shares", err)
+		return
+	}
+	if share, ok := previewShares[issue.ID]; ok {
+		link := previewShareLink(share)
+		response.PreviewURL = &link
+	}
 	response.Attachments = attachmentsBy(attachments, func(a dbsqlc.Attachment) *int64 { return a.IssueID })[issue.ID]
 	response.Comments = int64(len(comments.Comments))
 

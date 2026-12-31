@@ -47,6 +47,7 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
       <div class="space-y-4">
         <DiscordText v-if="issue.description" :text="issue.description" :names="names" class="text-sm" />
         <p v-else class="text-sm text-dimmed">No description.</p>
+        <UButton v-if="issue.preview_url" :to="issue.preview_url" target="_blank" label="Try the preview" icon="i-lucide-monitor-play" size="sm" />
         <AttachmentList :attachments="issue.attachments ?? []" :base="attachmentBase" />
         <IssueComments :issue-id="issue.id" :share-code="code" :comments="data!.comments" :names="names" :attachment-base="attachmentBase" />
       </div>

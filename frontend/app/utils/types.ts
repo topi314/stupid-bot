@@ -79,6 +79,28 @@ export interface Issue {
   share_code: string | null;
   // preview_url is where the work on the issue can be tried out, like a dev server an agent made reachable.
   preview_url: string | null;
+  // preview_share is the newest working preview share of the issue, which lets people without a login into its preview.
+  preview_share?: PreviewShare;
+}
+
+// PreviewShare lets people without a login into a preview with its link.
+export interface PreviewShare {
+  id: number;
+  url: string;
+  // link is what to give people: the preview's link with the share's code.
+  link: string;
+  name: string;
+  issue_id: number | null;
+  created_by: string | null;
+  created_at: string;
+  expires_at: string | null;
+  expired: boolean;
+}
+
+export interface PreviewSharesResponse {
+  shares: PreviewShare[];
+  // domains are where previews are, like stupid.topi.lol.
+  domains: string[];
 }
 
 export interface Names {

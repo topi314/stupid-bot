@@ -19,6 +19,7 @@ const links = computed<NavigationMenuItem[]>(() => [
   { label: "Overview", to: "/", icon: "i-lucide-layout-dashboard", exact: true },
   { label: "Issues", to: "/issues", icon: "i-lucide-circle-dot", active: route.path.startsWith("/issues") },
   { label: "Notes", to: "/notes", icon: "i-lucide-notebook-pen" },
+  { label: "Previews", to: "/previews", icon: "i-lucide-monitor-play" },
 ]);
 </script>
 

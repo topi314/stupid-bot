@@ -1,5 +1,5 @@
 import type { DropdownMenuItem } from "@nuxt/ui";
-import type { Issue, IssueStatus } from "~/utils/types";
+import type { Issue, IssueStatus, PreviewShare } from "~/utils/types";
 
 // The next step for an issue, which its main button suggests: open → in progress → closed, and closed issues reopen.
 const nextSteps: Record<IssueStatus, { status: IssueStatus; label: string; icon: string }> = {
@@ -62,6 +62,36 @@ export function useIssueActions(handlers: { updated: (issue: Issue) => void; edi
     });
   }
 
+  async function copyPreviewLink(link: string) {
+    await navigator.clipboard.writeText(link);
+    toast.add({
+      title: "Preview link copied",
+      description: "Anyone with it can try out the preview without logging in, until you stop sharing it.",
+      color: "success",
+      icon: "i-lucide-monitor-play",
+    });
+  }
+
+  // sharePreview makes a link that lets people without a login into the issue's preview, and copies it.
+  async function sharePreview(issue: Issue) {
+    const share = await run(() => $fetch<PreviewShare>("/api/preview-shares", { method: "POST", body: { issue_id: issue.id, name: `#${issue.id} ${issue.title}` } }));
+    if (share) {
+      handlers.updated({ ...issue, preview_share: share });
+      await copyPreviewLink(share.link);
+    }
+  }
+
+  async function unsharePreview(issue: Issue) {
+    const share = issue.preview_share;
+    if (!share) {
+      return;
+    }
+    const done = await run(() => $fetch(`/api/preview-shares/${share.id}`, { method: "DELETE" }).then(() => true), "The preview link doesn't work anymore");
+    if (done) {
+      handlers.updated({ ...issue, preview_share: undefined });
+    }
+  }
+
   async function share(issue: Issue) {
     const updated = await run(() => $fetch<Issue>(`/api/issues/${issue.id}/share`, { method: "PUT" }));
     if (updated) {
@@ -91,6 +121,14 @@ export function useIssueActions(handlers: { updated: (issue: Issue) => void; edi
           { label: "Stop sharing", icon: "i-lucide-link-2-off", onSelect: () => unshare(issue) },
         ]
       : [{ label: "Share with a link", icon: "i-lucide-link", onSelect: () => share(issue) }];
+    const previewItems: DropdownMenuItem[] = !issue.preview_url
+      ? []
+      : issue.preview_share
+        ? [
+            { label: "Copy preview link for guests", icon: "i-lucide-monitor-play", onSelect: () => copyPreviewLink(issue.preview_share!.link) },
+            { label: "Stop sharing the preview", icon: "i-lucide-monitor-off", onSelect: () => unsharePreview(issue) },
+          ]
+        : [{ label: "Share the preview", icon: "i-lucide-monitor-play", onSelect: () => sharePreview(issue) }];
     const aiItems: DropdownMenuItem[] = ai.value ? [{ label: "Touch up with AI", icon: "i-lucide-sparkles", onSelect: () => touchUp(issue) }] : [];
     return [
       issueStatuses
@@ -98,6 +136,7 @@ export function useIssueActions(handlers: { updated: (issue: Issue) => void; edi
         .map((s) => ({ label: `Mark ${s.label.toLowerCase()}`, icon: s.icon, onSelect: () => setStatus(issue, s.value) })),
       aiItems,
       shareItems,
+      previewItems,
       [
         { label: "Edit", icon: "i-lucide-pencil", onSelect: () => handlers.edit(issue) },
         { label: "Delete", icon: "i-lucide-trash-2", color: "error", onSelect: () => handlers.remove(issue) },

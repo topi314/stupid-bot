@@ -44,6 +44,13 @@ timeout = 60
 [notifications]
 user_ids = []
 
+# previews of the work on issues, like dev servers agents make reachable at https://<name>.stupid.topi.lol. The proxy in
+# front of them asks <public_url>/api/preview/auth (forwardAuth) who may in: the allowed users after logging in, and
+# anyone with the share link of an issue whose preview it is. Needs oauth.
+[preview]
+# the domains previews are under
+domains = []
+
 [database]
 host = "localhost" # use "db" with compose.yml
 port = 5432
