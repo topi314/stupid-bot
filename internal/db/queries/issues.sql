@@ -118,3 +118,10 @@ FROM issues,
      unnest(labels) AS label
 GROUP BY label
 ORDER BY count(*) DESC, label;
+
+-- name: SetIssuePreview :one
+UPDATE issues
+SET preview_url = sqlc.narg('preview_url'),
+    updated_at  = now()
+WHERE id = $1
+RETURNING *;

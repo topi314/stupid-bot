@@ -55,6 +55,7 @@ type Issue struct {
 	OriginalDescription *string
 	SourceURL           *string
 	Labels              []string
+	PreviewURL          *string
 }
 
 type IssueComment struct {

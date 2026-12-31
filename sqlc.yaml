@@ -15,3 +15,4 @@ overrides:
   go:
     rename:
       source_url: SourceURL
+      preview_url: PreviewURL

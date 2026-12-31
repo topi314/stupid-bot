@@ -204,6 +204,9 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
             <a v-if="issue.source_url" :href="issue.source_url" target="_blank" rel="noopener" class="flex items-center gap-1 whitespace-nowrap hover:text-default">
               <UIcon name="i-lucide-message-square-share" />From a Discord message
             </a>
+            <a v-if="issue.preview_url" :href="issue.preview_url" target="_blank" rel="noopener" class="flex items-center gap-1 whitespace-nowrap text-primary hover:underline">
+              <UIcon name="i-lucide-monitor-play" />Preview
+            </a>
             <span v-if="issue.created_by" class="flex items-center gap-1">
               <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
               <UIcon v-else name="i-lucide-user" />

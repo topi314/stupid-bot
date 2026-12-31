@@ -44,7 +44,7 @@ const createIssue = `-- name: CreateIssue :one
 INSERT INTO issues (title, description, created_by, projects, labels, original_description, source_url)
 VALUES ($1, $2, $3, coalesce($4::TEXT[], '{}'), coalesce($5::TEXT[], '{}'),
         $6, $7)
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 type CreateIssueParams struct {
@@ -82,6 +82,7 @@ func (q *Queries) CreateIssue(ctx context.Context, arg CreateIssueParams) (Issue
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
@@ -101,7 +102,7 @@ func (q *Queries) DeleteIssue(ctx context.Context, id int64) (int64, error) {
 }
 
 const getIssue = `-- name: GetIssue :one
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 FROM issues
 WHERE id = $1
 `
@@ -123,12 +124,13 @@ func (q *Queries) GetIssue(ctx context.Context, id int64) (Issue, error) {
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
 
 const getIssueByShareCode = `-- name: GetIssueByShareCode :one
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 FROM issues
 WHERE share_code = $1
 `
@@ -150,12 +152,13 @@ func (q *Queries) GetIssueByShareCode(ctx context.Context, shareCode *string) (I
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
 
 const listIssues = `-- name: ListIssues :many
-SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+SELECT id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 FROM issues
 WHERE $1::TEXT IS NULL
    OR status = $1
@@ -185,6 +188,7 @@ func (q *Queries) ListIssues(ctx context.Context, status *string) ([]Issue, erro
 			&i.OriginalDescription,
 			&i.SourceURL,
 			&i.Labels,
+			&i.PreviewURL,
 		); err != nil {
 			return nil, err
 		}
@@ -261,7 +265,7 @@ SET description          = original_description,
     updated_at           = now()
 WHERE id = $1
   AND original_description IS NOT NULL
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 func (q *Queries) RestoreIssueDescription(ctx context.Context, id int64) (Issue, error) {
@@ -281,6 +285,7 @@ func (q *Queries) RestoreIssueDescription(ctx context.Context, id int64) (Issue,
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
@@ -325,12 +330,47 @@ func (q *Queries) SearchIssues(ctx context.Context, arg SearchIssuesParams) ([]S
 	return items, nil
 }
 
+const setIssuePreview = `-- name: SetIssuePreview :one
+UPDATE issues
+SET preview_url = $2,
+    updated_at  = now()
+WHERE id = $1
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
+`
+
+type SetIssuePreviewParams struct {
+	ID         int64
+	PreviewURL *string
+}
+
+func (q *Queries) SetIssuePreview(ctx context.Context, arg SetIssuePreviewParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, setIssuePreview, arg.ID, arg.PreviewURL)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.ShareCode,
+		&i.Projects,
+		&i.OriginalDescription,
+		&i.SourceURL,
+		&i.Labels,
+		&i.PreviewURL,
+	)
+	return i, err
+}
+
 const setIssueProjects = `-- name: SetIssueProjects :one
 UPDATE issues
 SET projects   = coalesce($2::TEXT[], '{}'),
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 type SetIssueProjectsParams struct {
@@ -355,6 +395,7 @@ func (q *Queries) SetIssueProjects(ctx context.Context, arg SetIssueProjectsPara
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
@@ -363,7 +404,7 @@ const setIssueShareCode = `-- name: SetIssueShareCode :one
 UPDATE issues
 SET share_code = $2
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 type SetIssueShareCodeParams struct {
@@ -388,6 +429,7 @@ func (q *Queries) SetIssueShareCode(ctx context.Context, arg SetIssueShareCodePa
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
@@ -401,7 +443,7 @@ SET status     = $2,
                      ELSE now() END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 type SetIssueStatusParams struct {
@@ -426,6 +468,7 @@ func (q *Queries) SetIssueStatus(ctx context.Context, arg SetIssueStatusParams) 
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
@@ -441,7 +484,7 @@ SET title                = $2,
                                ELSE coalesce(original_description, description) END,
     updated_at           = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 type TouchUpIssueParams struct {
@@ -477,6 +520,7 @@ func (q *Queries) TouchUpIssue(ctx context.Context, arg TouchUpIssueParams) (Iss
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }
@@ -495,7 +539,7 @@ SET title       = $2,
                       ELSE now() END,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels
+RETURNING id, title, description, status, created_by, created_at, updated_at, closed_at, share_code, projects, original_description, source_url, labels, preview_url
 `
 
 type UpdateIssueParams struct {
@@ -531,6 +575,7 @@ func (q *Queries) UpdateIssue(ctx context.Context, arg UpdateIssueParams) (Issue
 		&i.OriginalDescription,
 		&i.SourceURL,
 		&i.Labels,
+		&i.PreviewURL,
 	)
 	return i, err
 }

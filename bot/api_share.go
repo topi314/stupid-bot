@@ -91,6 +91,8 @@ func (b *Bot) handleSharedIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := newIssueResponse(issue)
+	// Previews are dev servers behind a login, nothing for the people the issue is shared with.
+	response.PreviewURL = nil
 	response.Attachments = attachmentsBy(attachments, func(a dbsqlc.Attachment) *int64 { return a.IssueID })[issue.ID]
 	response.Comments = int64(len(comments.Comments))
 

@@ -37,6 +37,8 @@ type issueResponse struct {
 	Comments    int64                `json:"comments"`
 	// ShareCode is in the issue's share link, nil while it isn't shared.
 	ShareCode *string `json:"share_code"`
+	// PreviewURL is where the work on the issue can be tried out, like a dev server an agent made reachable.
+	PreviewURL *string `json:"preview_url"`
 }
 
 func newIssueResponse(issue dbsqlc.Issue) issueResponse {
@@ -53,6 +55,7 @@ func newIssueResponse(issue dbsqlc.Issue) issueResponse {
 		CreatedAt:           issue.CreatedAt.Time,
 		UpdatedAt:           issue.UpdatedAt.Time,
 		ShareCode:           issue.ShareCode,
+		PreviewURL:          issue.PreviewURL,
 	}
 	if issue.ClosedAt.Valid {
 		response.ClosedAt = &issue.ClosedAt.Time

@@ -157,6 +157,20 @@ func TestMCPIssueWork(t *testing.T) {
 		t.Fatalf("expected a timeout: %s", out)
 	}
 
+	// A preview link can be set, shows on the issue and can be removed again. Only http(s) links go.
+	if out := call("update_issue", map[string]any{"id": issue.ID, "preview_url": " https://mindless-spider.stupid.topi.lol "}); !strings.Contains(out, `"preview_url": "https://mindless-spider.stupid.topi.lol"`) {
+		t.Fatalf("preview not set: %s", out)
+	}
+	if result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "update_issue", Arguments: map[string]any{"id": issue.ID, "preview_url": "javascript:alert(1)"}}); err != nil || !result.IsError {
+		t.Fatalf("expected an error for a bad preview link: %v %+v", err, result)
+	}
+	if out := call("update_issue", map[string]any{"id": issue.ID, "title": "Share page misses comment files"}); !strings.Contains(out, "preview_url") {
+		t.Fatalf("preview went away when changing the title: %s", out)
+	}
+	if out := call("update_issue", map[string]any{"id": issue.ID, "preview_url": ""}); strings.Contains(out, "preview_url") {
+		t.Fatalf("preview not removed: %s", out)
+	}
+
 	call("update_issue", map[string]any{"id": issue.ID, "status": "closed"})
 	if err = json.Unmarshal([]byte(call("get_issue", map[string]any{"id": issue.ID})), &got); err != nil || got.Issue.Status != "closed" {
 		t.Fatalf("not closed: %v %+v", err, got.Issue)

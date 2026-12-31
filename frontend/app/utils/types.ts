@@ -77,6 +77,8 @@ export interface Issue {
   attachments: Attachment[] | null;
   comments: number;
   share_code: string | null;
+  // preview_url is where the work on the issue can be tried out, like a dev server an agent made reachable.
+  preview_url: string | null;
 }
 
 export interface Names {

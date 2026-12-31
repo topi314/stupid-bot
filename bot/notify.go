@@ -115,6 +115,13 @@ func (b *Bot) NotifyComment(issue dbsqlc.Issue, comment dbsqlc.IssueComment, fil
 	})
 }
 
+// NotifyPreview tells the users that there is a preview to try out, which the Preview button opens.
+func (b *Bot) NotifyPreview(issue dbsqlc.Issue, actor Actor) {
+	b.notify(issue, actor, func(ctx context.Context) notification {
+		return notification{what: "🔗 " + b.actorName(ctx, actor) + " added a preview", body: shortText(*issue.PreviewURL, 500)}
+	})
+}
+
 // NotifyStatus tells the users that an issue's status changed from from to what it is now.
 func (b *Bot) NotifyStatus(issue dbsqlc.Issue, from string, actor Actor) {
 	if from == issue.Status {
@@ -179,7 +186,7 @@ func (b *Bot) sendDM(userID snowflake.ID, message discord.MessageCreate) error {
 }
 
 // notificationMessage shows what happened to an issue in a container in its colour, with Reply, which opens a form to
-// comment on it right from the DM, and a link to its page when the website has a public URL.
+// comment on it right from the DM, a link to its page when the website has a public URL and one to its preview.
 func (b *Bot) notificationMessage(issue dbsqlc.Issue, n notification) discord.MessageCreate {
 	title := fmt.Sprintf("### %s #%d %s", issues.StatusEmoji(issue.Status), issue.ID, shortText(issue.Title, 200))
 	buttons := []discord.ActionRowSubComponent{
@@ -187,6 +194,9 @@ func (b *Bot) notificationMessage(issue dbsqlc.Issue, n notification) discord.Me
 	}
 	if base := b.publicBase(); base != "" {
 		buttons = append(buttons, discord.NewLinkButton("Open", fmt.Sprintf("%s/issues/%d", base, issue.ID)))
+	}
+	if issue.PreviewURL != nil {
+		buttons = append(buttons, discord.NewLinkButton("Preview", *issue.PreviewURL).WithEmoji(discord.ComponentEmoji{Name: "🔗"}))
 	}
 	components := []discord.ContainerSubComponent{discord.NewTextDisplay("-# " + shortText(n.what, 200) + "\n" + title)}
 	if n.body != "" {

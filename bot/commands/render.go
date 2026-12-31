@@ -145,6 +145,10 @@ func (c *commands) issueCard(ctx context.Context, issue dbsqlc.Issue) discord.Co
 	if issue.SourceURL != nil {
 		meta = append(meta, "[from a message]("+*issue.SourceURL+")")
 	}
+	// A link, not a button, since the row is full with the touch up buttons.
+	if issue.PreviewURL != nil {
+		meta = append(meta, "[🔗 preview]("+*issue.PreviewURL+")")
+	}
 	if counts, err := c.Database.CountComments(ctx, []int64{issue.ID}); err == nil && len(counts) > 0 && counts[0].Count > 0 {
 		meta = append(meta, fmt.Sprintf("💬 %d", counts[0].Count))
 	}
