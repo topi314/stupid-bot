@@ -40,7 +40,7 @@ func (b *Bot) mcpHandler() http.Handler {
 			"When asked to work on an issue, which can be given by its number or a link to it: read it with get_issue, " +
 			"including its comments and files (get_attachment), and mark it in_progress with update_issue. Keep the issue " +
 			"up to date with comment_on_issue, which can attach files like screenshots, logs or patches. When something is " +
-			"unclear, ask in a comment and stop: the answer comes as a comment, which get_issue shows. When done, comment " +
+			"unclear, ask in a comment and wait for the answer with wait_for_issue_comment, calling it again when it times out. When done, comment " +
 			"what was done and close it by setting the status to closed.",
 	})
 	b.addMCPTools(server)
@@ -303,6 +303,7 @@ func (b *Bot) addMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{Name: "get_issue", Description: "Gets one issue by its number or a link to it, with its whole description, projects, attachments and comments with theirs.", Annotations: readOnly}, b.toolGetIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "create_issue", Description: "Creates an issue.", Annotations: changes}, b.toolCreateIssue)
 	mcp.AddTool(server, &mcp.Tool{Name: "update_issue", Description: "Changes an issue's title, description or status. Closing it means setting the status to closed.", Annotations: changes}, b.toolUpdateIssue)
+	mcp.AddTool(server, &mcp.Tool{Name: "wait_for_issue_comment", Description: "Waits until someone comments on an issue, like the answer to a question asked in a comment, and then gets the issue like get_issue does. Comments made through the MCP server don't count. When nobody comments in time it says so, and it can be called again to keep waiting.", Annotations: readOnly}, b.toolWaitForComment)
 	mcp.AddTool(server, &mcp.Tool{Name: "comment_on_issue", Description: "Adds a comment to an issue, with files when needed.", Annotations: changes}, b.toolComment)
 	mcp.AddTool(server, &mcp.Tool{Name: "delete_comment", Description: "Deletes a comment of an issue and its attachments for good.", Annotations: destructive}, b.toolDeleteComment)
 	mcp.AddTool(server, &mcp.Tool{Name: "share_issue", Description: "Shares an issue with a link anyone can open without logging in, where they can read and comment on it, or turns the link off.", Annotations: changes}, b.toolShareIssue)
@@ -763,7 +764,7 @@ func (b *Bot) promptWorkOnIssue(ctx context.Context, req *mcp.GetPromptRequest) 
 1. Read it with get_issue: its description, its comments and their files. Look at files that matter with get_attachment.
 2. Mark it in_progress with update_issue, and say in a comment what you are going to do.
 3. Do the work. Comment on progress worth knowing about, and attach files like screenshots, logs or patches to the comments when they help.
-4. When something is unclear or there is a decision to make, ask in a comment and stop until I answer there. Don't guess on things that matter.
+4. When something is unclear or there is a decision to make, ask in a comment and wait for my answer with wait_for_issue_comment, calling it again when it times out. Don't guess on things that matter.
 5. When done, comment what you did and how to check it, then close the issue by setting its status to closed.`, ref)},
 		}},
 	}, nil

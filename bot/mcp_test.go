@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -122,6 +123,38 @@ func TestMCPIssueWork(t *testing.T) {
 			}
 		}
 		t.Logf("get_attachment %s -> %v", a.Filename, kinds)
+	}
+
+	// An agent waiting for an answer wakes up when someone comments, and not for its own comments.
+	answered := make(chan string, 1)
+	go func() { answered <- call("wait_for_issue_comment", map[string]any{"id": issue.ID}) }()
+	time.Sleep(200 * time.Millisecond)
+	call("comment_on_issue", map[string]any{"id": issue.ID, "content": "Still on it."})
+	select {
+	case out := <-answered:
+		t.Fatalf("woke up for its own comment: %s", out)
+	case <-time.After(200 * time.Millisecond):
+	}
+	answer, err := database.CreateComment(ctx, dbsqlc.CreateCommentParams{IssueID: issue.ID, Content: "Yes, the share page too."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.NotifyComment(issue, answer, 0, UserActor(0))
+	select {
+	case out := <-answered:
+		if !strings.Contains(out, "Yes, the share page too.") || !strings.Contains(out, "New comments") {
+			t.Fatalf("wait_for_issue_comment: %s", out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait_for_issue_comment didn't wake up for the answer")
+	}
+	// An answer that came before waiting isn't missed, and without one it times out.
+	if out := call("wait_for_issue_comment", map[string]any{"issue": "#" + id, "timeout_seconds": 1}); !strings.Contains(out, "Yes, the share page too.") {
+		t.Fatalf("missed the answer since the agent's last comment: %s", out)
+	}
+	call("comment_on_issue", map[string]any{"id": issue.ID, "content": "Thanks!"})
+	if out := call("wait_for_issue_comment", map[string]any{"id": issue.ID, "timeout_seconds": 1}); !strings.Contains(out, "Nobody commented") {
+		t.Fatalf("expected a timeout: %s", out)
 	}
 
 	call("update_issue", map[string]any{"id": issue.ID, "status": "closed"})

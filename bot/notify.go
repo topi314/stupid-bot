@@ -102,8 +102,10 @@ func (b *Bot) NotifyNewIssue(issue dbsqlc.Issue, actor Actor) {
 	})
 }
 
-// NotifyComment tells the users about a new comment, with files saying how many files it has.
+// NotifyComment tells the users about a new comment, with files saying how many files it has, and wakes up the agents
+// waiting for one.
 func (b *Bot) NotifyComment(issue dbsqlc.Issue, comment dbsqlc.IssueComment, files int, actor Actor) {
+	b.commentWaits.commented(issue.ID)
 	b.notify(issue, actor, func(ctx context.Context) notification {
 		body := shortText(comment.Content, 1500)
 		if files > 0 {

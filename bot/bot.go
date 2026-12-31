@@ -42,6 +42,8 @@ type Bot struct {
 	oauth *oauth2.Client
 	// dms are the DM channels notifications are sent in.
 	dms dmChannels
+	// commentWaits wakes up the agents waiting for comments with wait_for_issue_comment.
+	commentWaits commentWaiters
 	// mcpCodes are the OAuth authorization codes MCP clients trade for tokens.
 	mcpCodes *mcpCodes
 	ctx      context.Context
