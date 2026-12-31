@@ -37,11 +37,7 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dimmed">
           <span>Opened {{ formatDate(issue.created_at) }}</span>
           <span v-if="issue.closed_at">· Closed {{ formatDate(issue.closed_at) }}</span>
-          <span v-if="issue.created_by" class="flex items-center gap-1">
-            <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
-            <UIcon v-else name="i-lucide-user" />
-            {{ userLabel(names, issue.created_by) }}
-          </span>
+          <IssueCreator :issue="issue" :names="names" />
         </div>
       </template>
       <div class="space-y-4">

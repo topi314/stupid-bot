@@ -56,6 +56,7 @@ type Issue struct {
 	SourceURL           *string
 	Labels              []string
 	PreviewURL          *string
+	CreatedByAgent      *string
 }
 
 type IssueComment struct {

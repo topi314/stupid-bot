@@ -275,11 +275,7 @@ async function confirmDelete() {
               >
                 <UIcon name="i-lucide-message-square-share" />From a Discord message
               </a>
-              <span v-if="issue.created_by" class="flex items-center gap-1">
-                <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
-                <UIcon v-else name="i-lucide-user" />
-                {{ userLabel(names, issue.created_by) }}
-              </span>
+              <IssueCreator :issue="issue" :names="names" />
               <span v-if="issue.comments" class="flex items-center gap-1"><UIcon name="i-lucide-message-square" />{{ issue.comments }}</span>
               <span v-if="issue.attachments?.length" class="flex items-center gap-1"><UIcon name="i-lucide-paperclip" />{{ issue.attachments.length }}</span>
             </div>

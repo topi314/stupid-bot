@@ -71,6 +71,8 @@ export interface Issue {
   // source_url links to the Discord message the issue was made from.
   source_url: string | null;
   created_by: string | null;
+  // created_by_agent is the AI agent that created the issue for created_by, like "Claude Code".
+  created_by_agent: string | null;
   created_at: string;
   updated_at: string;
   closed_at: string | null;

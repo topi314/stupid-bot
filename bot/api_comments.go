@@ -17,7 +17,7 @@ type commentResponse struct {
 	ID       int64     `json:"id"`
 	Content  string    `json:"content"`
 	AuthorID Snowflake `json:"author_id"`
-	// AuthorName is the name someone gave when commenting through a share link.
+	// AuthorName is the name someone gave when commenting through a share link, or the AI agent's that wrote it.
 	AuthorName string `json:"author_name"`
 	// ViaShare is whether the comment came through a share link, from someone without a login.
 	ViaShare bool `json:"via_share"`

@@ -34,8 +34,9 @@ func (c NotificationsConfig) String() string {
 type Actor struct {
 	// UserID is the Discord user, or the user a bot acted for. 0 when nobody is logged in.
 	UserID snowflake.ID
-	// Bot is whether a bot, like an AI agent through the MCP server, did it for UserID.
-	Bot bool
+	// Bot is whether a bot, like an AI agent through the MCP server, did it for UserID, with BotName as its name.
+	Bot     bool
+	BotName string
 	// Share is whether someone without a login did it through a share link, with ShareName as the name they gave.
 	Share     bool
 	ShareName string
@@ -51,8 +52,11 @@ func (a Actor) notifies(recipient snowflake.ID) bool {
 	return a.Bot || a.Share || a.UserID != recipient
 }
 
-// name is who did it, like "topi", "a bot for topi" or "Max (through the share link)".
+// name is who did it, like "topi", "🤖 Claude Code" or "Max (through the share link)".
 func (b *Bot) actorName(ctx context.Context, a Actor) string {
+	if a.Bot && a.BotName != "" {
+		return "🤖 " + a.BotName
+	}
 	if a.Share {
 		if a.ShareName != "" {
 			return a.ShareName + " (through the share link)"

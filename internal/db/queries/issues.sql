@@ -1,7 +1,7 @@
 -- name: CreateIssue :one
-INSERT INTO issues (title, description, created_by, projects, labels, original_description, source_url)
+INSERT INTO issues (title, description, created_by, projects, labels, original_description, source_url, created_by_agent)
 VALUES ($1, $2, $3, coalesce(sqlc.narg('projects')::TEXT[], '{}'), coalesce(sqlc.narg('labels')::TEXT[], '{}'),
-        sqlc.narg('original_description'), sqlc.narg('source_url'))
+        sqlc.narg('original_description'), sqlc.narg('source_url'), sqlc.narg('created_by_agent'))
 RETURNING *;
 
 -- name: GetIssue :one

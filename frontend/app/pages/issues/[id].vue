@@ -207,11 +207,7 @@ useHead({ title: () => (issue.value ? `#${issue.value.id} ${plainText(issue.valu
             <a v-if="issue.preview_url" :href="issue.preview_url" target="_blank" rel="noopener" class="flex items-center gap-1 whitespace-nowrap text-primary hover:underline">
               <UIcon name="i-lucide-monitor-play" />Preview
             </a>
-            <span v-if="issue.created_by" class="flex items-center gap-1">
-              <UAvatar v-if="userAvatar(names, issue.created_by)" :src="userAvatar(names, issue.created_by)" size="3xs" />
-              <UIcon v-else name="i-lucide-user" />
-              {{ userLabel(names, issue.created_by) }}
-            </span>
+            <IssueCreator :issue="issue" :names="names" />
           </div>
 
           <div class="flex flex-wrap items-center gap-1.5">

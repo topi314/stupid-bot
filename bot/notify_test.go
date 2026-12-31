@@ -1,7 +1,9 @@
 package bot
 
 import (
+	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -22,6 +24,18 @@ func TestRecipients(t *testing.T) {
 	} {
 		if got := b.recipients(tt.actor); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestAgentNames(t *testing.T) {
+	b := &Bot{}
+	if got := b.actorName(context.Background(), Actor{UserID: 1, Bot: true, BotName: "Claude Code"}); got != "🤖 Claude Code" {
+		t.Errorf("an agent's notifications say %q", got)
+	}
+	for in, want := range map[string]string{"Claude Code": "Claude Code", "  Claude \n  Code ": "Claude Code", "": "AI agent", strings.Repeat("a", 80): strings.Repeat("a", 50) + "…"} {
+		if got := agentName(in); got != want {
+			t.Errorf("agentName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

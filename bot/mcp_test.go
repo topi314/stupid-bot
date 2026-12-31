@@ -101,6 +101,13 @@ func TestMCPIssueWork(t *testing.T) {
 	if got.Issue.Status != "in_progress" || len(got.Comments) != 1 || len(got.Comments[0].Attachments) != 3 {
 		t.Fatalf("after commenting: %s", out)
 	}
+	if got.Issue.CreatedByAgent != "" {
+		t.Fatalf("an issue made on the website shows an agent: %+v", got.Issue)
+	}
+	// The agent wrote it, not the user it acts for. This one has no name, like a client that registered without one.
+	if got.Comments[0].Author != "AI agent (bot)" {
+		t.Fatalf("an agent's comment is written by %q", got.Comments[0].Author)
+	}
 	for _, a := range got.Comments[0].Attachments {
 		t.Logf("attachment %s %s %d bytes", a.Filename, a.ContentType, a.Size)
 	}
@@ -182,7 +189,9 @@ func TestMCPIssueWork(t *testing.T) {
 	}
 
 	// Labels go in and filter the list.
-	call("create_issue", map[string]any{"title": "Add dark mode", "projects": []string{"website"}, "labels": []string{"feature", "Feature"}})
+	if out := call("create_issue", map[string]any{"title": "Add dark mode", "projects": []string{"website"}, "labels": []string{"feature", "Feature"}}); !strings.Contains(out, `"created_by_agent": "AI agent (bot)"`) {
+		t.Fatalf("an issue an agent made doesn't say so: %s", out)
+	}
 	var listed struct {
 		Issues []mcpIssue `json:"issues"`
 	}

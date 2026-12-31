@@ -427,7 +427,12 @@ func (b *Bot) verifyMCPToken(ctx context.Context, token string, _ *http.Request)
 	if !slices.Contains(b.Config.OAuth.AllowedUsers, userID) {
 		return nil, auth.ErrInvalidToken
 	}
-	return &auth.TokenInfo{Expiration: row.ExpiresAt.Time, UserID: userID.String()}, nil
+	// The client's name, like "Claude Code", is who comments and the notifications say did it.
+	var agent string
+	if client, err := b.Database.GetOAuthClient(ctx, row.ClientID); err == nil {
+		agent = client.Name
+	}
+	return &auth.TokenInfo{Expiration: row.ExpiresAt.Time, UserID: userID.String(), Extra: map[string]any{mcpAgentKey: agent}}, nil
 }
 
 // cleanMCPTokens deletes tokens that ran out, now and then.

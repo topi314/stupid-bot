@@ -28,13 +28,15 @@ type issueResponse struct {
 	Projects            []string `json:"projects"`
 	Labels              []string `json:"labels"`
 	// SourceURL links to the Discord message the issue was made from.
-	SourceURL   *string              `json:"source_url"`
-	CreatedBy   Snowflake            `json:"created_by"`
-	CreatedAt   time.Time            `json:"created_at"`
-	UpdatedAt   time.Time            `json:"updated_at"`
-	ClosedAt    *time.Time           `json:"closed_at"`
-	Attachments []attachmentResponse `json:"attachments"`
-	Comments    int64                `json:"comments"`
+	SourceURL *string   `json:"source_url"`
+	CreatedBy Snowflake `json:"created_by"`
+	// CreatedByAgent is the AI agent that created the issue for CreatedBy, like "Claude Code".
+	CreatedByAgent *string              `json:"created_by_agent"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
+	ClosedAt       *time.Time           `json:"closed_at"`
+	Attachments    []attachmentResponse `json:"attachments"`
+	Comments       int64                `json:"comments"`
 	// ShareCode is in the issue's share link, nil while it isn't shared.
 	ShareCode *string `json:"share_code"`
 	// PreviewURL is where the work on the issue can be tried out, like a dev server an agent made reachable.
@@ -54,6 +56,7 @@ func (b *Bot) newIssueResponse(issue dbsqlc.Issue) issueResponse {
 		Labels:              issue.Labels,
 		SourceURL:           issue.SourceURL,
 		CreatedBy:           Snowflake(issue.CreatedBy),
+		CreatedByAgent:      issue.CreatedByAgent,
 		CreatedAt:           issue.CreatedAt.Time,
 		UpdatedAt:           issue.UpdatedAt.Time,
 		ShareCode:           issue.ShareCode,

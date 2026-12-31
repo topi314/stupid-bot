@@ -134,7 +134,10 @@ func (c *commands) issueCard(ctx context.Context, issue dbsqlc.Issue) discord.Co
 	}
 
 	meta := []string{"Opened " + timestamp(issue.CreatedAt.Time)}
-	if issue.CreatedBy != 0 {
+	switch {
+	case issue.CreatedByAgent != nil:
+		meta[0] += " by 🤖 " + cut(strings.Join(strings.Fields(*issue.CreatedByAgent), " "), 50)
+	case issue.CreatedBy != 0:
 		meta[0] += " by " + discord.UserMention(snowflake.ID(issue.CreatedBy))
 	}
 	if issue.ClosedAt.Valid {

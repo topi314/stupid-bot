@@ -65,8 +65,11 @@ async function addComment() {
   emit("count", list.value.length);
 }
 
-// author is who wrote a comment: someone through a share link, a Discord user, or you on the website.
+// author is who wrote a comment: an AI agent, someone through a share link, a Discord user, or you on the website.
 function author(comment: Comment): string {
+  if (comment.via_bot) {
+    return comment.author_name || "AI agent";
+  }
   if (comment.via_share) {
     return comment.author_name || "Someone";
   }
@@ -97,14 +100,14 @@ async function deleteComment() {
     <ul v-else class="space-y-3">
       <li v-for="comment in list" :key="comment.id" class="flex gap-3">
         <UAvatar
-          :src="comment.author_id ? userAvatar(names, comment.author_id) : undefined"
-          :icon="comment.via_share ? 'i-lucide-link' : comment.author_id ? 'i-lucide-user' : 'i-lucide-globe'"
+          :src="comment.author_id && !comment.via_bot ? userAvatar(names, comment.author_id) : undefined"
+          :icon="comment.via_bot ? 'i-lucide-bot' : comment.via_share ? 'i-lucide-link' : comment.author_id ? 'i-lucide-user' : 'i-lucide-globe'"
           size="sm"
           class="mt-0.5 shrink-0 max-sm:hidden"
         />
         <div class="min-w-0 flex-1 rounded-md border border-default bg-default/40 px-3 py-2">
           <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-dimmed">
-            <span class="font-medium text-muted">{{ author(comment) }}</span>
+            <span class="font-medium text-muted" :title="comment.via_bot && comment.author_id ? `For ${userLabel(names, comment.author_id)}` : undefined">{{ author(comment) }}</span>
             <UBadge v-if="comment.via_share" label="via share link" color="info" variant="subtle" size="sm" />
             <UBadge v-if="comment.via_bot" label="bot" icon="i-lucide-bot" color="primary" variant="subtle" size="sm" />
             <span class="whitespace-nowrap">{{ formatDate(comment.created_at) }}</span>

@@ -67,6 +67,31 @@ func mcpUser(ctx context.Context) snowflake.ID {
 	return 0
 }
 
+const mcpAgentKey = "agent"
+
+// maxAgentName caps the name an MCP client registered with, where it shows as the author.
+const maxAgentName = 50
+
+// mcpAgent is the name of the MCP client making the call, like "Claude Code", or "AI agent" when it has none.
+func mcpAgent(ctx context.Context) string {
+	return agentName(func() string {
+		if info := auth.TokenInfoFromContext(ctx); info != nil {
+			name, _ := info.Extra[mcpAgentKey].(string)
+			return name
+		}
+		return ""
+	}())
+}
+
+// agentName is a name an MCP client registered with, cleaned up to show as the author.
+func agentName(name string) string {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return "AI agent"
+	}
+	return shorten(name, maxAgentName)
+}
+
 // jsonResult answers a tool call with v as JSON.
 func jsonResult(v any) (*mcp.CallToolResult, any, error) {
 	data, err := json.MarshalIndent(v, "", "  ")
@@ -136,11 +161,13 @@ type mcpIssue struct {
 	// OriginalDescription is set when the AI touched up the description on the website or in Discord.
 	OriginalDescription string     `json:"original_description,omitempty"`
 	CreatedBy           *mcpPerson `json:"created_by,omitempty"`
-	CreatedAt           string     `json:"created_at"`
-	UpdatedAt           string     `json:"updated_at"`
-	ClosedAt            string     `json:"closed_at,omitempty"`
-	URL                 string     `json:"url,omitempty"`
-	ShareURL            string     `json:"share_url,omitempty"`
+	// CreatedByAgent is the AI agent that created the issue for CreatedBy, like "Claude Code (bot)".
+	CreatedByAgent string `json:"created_by_agent,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
+	ClosedAt       string `json:"closed_at,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ShareURL       string `json:"share_url,omitempty"`
 	// PreviewURL is where the work on the issue can be tried out, like a dev server.
 	PreviewURL string `json:"preview_url,omitempty"`
 	// PreviewShareURL is the link of the issue's newest preview share, which lets people without a login in.
@@ -199,6 +226,9 @@ func (b *Bot) mcpIssue(issue dbsqlc.Issue, names names, comments int64, attachme
 	}
 	if issue.PreviewURL != nil {
 		out.PreviewURL = *issue.PreviewURL
+	}
+	if issue.CreatedByAgent != nil {
+		out.CreatedByAgent = agentName(*issue.CreatedByAgent) + " (bot)"
 	}
 	if base := b.publicBase(); base != "" {
 		out.URL = fmt.Sprintf("%s/issues/%d", base, issue.ID)
@@ -688,6 +718,8 @@ func (b *Bot) getIssueResult(ctx context.Context, id int64) (*mcp.CallToolResult
 	for i, comment := range comments {
 		author := "the website"
 		switch {
+		case comment.ViaBot:
+			author = agentName(comment.AuthorName)
 		case comment.ViaShare && comment.AuthorName != "":
 			author = comment.AuthorName + " (through the share link)"
 		case comment.ViaShare:
@@ -799,8 +831,10 @@ func (b *Bot) toolCreateIssue(ctx context.Context, _ *mcp.CallToolRequest, in cr
 		Title:       title,
 		Description: description,
 		CreatedBy:   int64(mcpUser(ctx)),
-		Projects:    issues.CleanTags(in.Projects),
-		Labels:      issues.CleanTags(in.Labels),
+		// The agent created it, for the user.
+		CreatedByAgent: ptr(mcpAgent(ctx)),
+		Projects:       issues.CleanTags(in.Projects),
+		Labels:         issues.CleanTags(in.Labels),
 	})
 	if err == nil {
 		b.NotifyNewIssue(issue, mcpActor(ctx))
@@ -877,8 +911,9 @@ func (b *Bot) toolComment(ctx context.Context, _ *mcp.CallToolRequest, in commen
 	if msg != "" {
 		return toolError("%s", msg)
 	}
-	// Only bots like AI agents use the MCP server, so their comments are labelled as such.
-	comment, err := b.Database.CreateComment(ctx, dbsqlc.CreateCommentParams{IssueID: in.ID, Content: content, AuthorID: int64(mcpUser(ctx)), ViaBot: true})
+	// Only bots like AI agents use the MCP server, so their comments are labelled as such and written by the agent,
+	// with the user it acts for kept as the author ID.
+	comment, err := b.Database.CreateComment(ctx, dbsqlc.CreateCommentParams{IssueID: in.ID, Content: content, AuthorID: int64(mcpUser(ctx)), AuthorName: mcpAgent(ctx), ViaBot: true})
 	if err != nil {
 		if isForeignKeyViolation(err) {
 			return toolError("There is no issue #%d", in.ID)
@@ -918,7 +953,7 @@ func samePreview(a *string, b *string) bool {
 
 // mcpActor is the bot using the MCP server for its user, for the notifications.
 func mcpActor(ctx context.Context) Actor {
-	return Actor{UserID: mcpUser(ctx), Bot: true}
+	return Actor{UserID: mcpUser(ctx), Bot: true, BotName: mcpAgent(ctx)}
 }
 
 type mcpFile struct {
