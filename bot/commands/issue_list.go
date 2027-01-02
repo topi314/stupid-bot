@@ -22,9 +22,21 @@ const issuesPerPage = 10
 // issueListState is what /issues list shows, kept in the listStore while its message can be paged through.
 type issueListState struct {
 	// Status is open, in_progress, closed, all, or active for everything not closed.
-	Status  string
+	Status string
+	// Project and Label are empty for every issue and noTag for issues without any.
 	Project string
 	Label   string
+}
+
+// noTag is the project or label filter for issues without any, the website uses it too.
+const noTag = "-"
+
+// hasTag reports whether tags has tag, or for noTag, whether it's empty.
+func hasTag(tags []string, tag string) bool {
+	if tag == noTag {
+		return len(tags) == 0
+	}
+	return slices.ContainsFunc(tags, func(t string) bool { return strings.EqualFold(t, tag) })
 }
 
 var listStatuses = []struct{ value, label, emoji string }{
@@ -47,10 +59,10 @@ func (s issueListState) matches(issue dbsqlc.Issue) bool {
 			return false
 		}
 	}
-	if s.Project != "" && !slices.ContainsFunc(issue.Projects, func(p string) bool { return strings.EqualFold(p, s.Project) }) {
+	if s.Project != "" && !hasTag(issue.Projects, s.Project) {
 		return false
 	}
-	if s.Label != "" && !slices.ContainsFunc(issue.Labels, func(l string) bool { return strings.EqualFold(l, s.Label) }) {
+	if s.Label != "" && !hasTag(issue.Labels, s.Label) {
 		return false
 	}
 	return true
@@ -93,10 +105,14 @@ func (c *commands) issueListPage(ctx context.Context, key string, state *issueLi
 			filters = append(filters, s.label)
 		}
 	}
-	if state.Project != "" {
+	if state.Project == noTag {
+		filters = append(filters, "No project")
+	} else if state.Project != "" {
 		filters = append(filters, projectList([]string{state.Project}))
 	}
-	if state.Label != "" {
+	if state.Label == noTag {
+		filters = append(filters, "No labels")
+	} else if state.Label != "" {
 		filters = append(filters, "🔖 "+state.Label)
 	}
 	filters = append(filters, fmt.Sprintf("%d %s", len(list), plural(len(list), "issue", "issues")))

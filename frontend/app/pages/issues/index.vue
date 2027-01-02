@@ -33,7 +33,7 @@ const tabs = computed(() => [
 const tab = useQueryRef<string>("status", "active");
 const search = useQueryRef<string>("q", "");
 const opened = useQueryRef<string>("issue", "");
-// The project and label filters, "*" for every one.
+// The project and label filters, "*" for every one and "-" for issues without any.
 const project = useQueryRef<string>("project", "*");
 const label = useQueryRef<string>("label", "*");
 
@@ -46,7 +46,8 @@ const projectItems = computed(() => {
     }
   }
   const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return [{ label: "All projects", value: "*" }, ...sorted.map(([p, count]) => ({ label: `${p} (${count})`, value: p }))];
+  const none = issues.value.filter((issue) => !issue.projects?.length).length;
+  return [{ label: "All projects", value: "*" }, { label: `No project (${none})`, value: "-" }, ...sorted.map(([p, count]) => ({ label: `${p} (${count})`, value: p }))];
 });
 
 const labelItems = computed(() => {
@@ -57,14 +58,21 @@ const labelItems = computed(() => {
     }
   }
   const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return [{ label: "All labels", value: "*" }, ...sorted.map(([l, count]) => ({ label: `${l} (${count})`, value: l }))];
+  const none = issues.value.filter((issue) => !issue.labels?.length).length;
+  return [{ label: "All labels", value: "*" }, { label: `No labels (${none})`, value: "-" }, ...sorted.map(([l, count]) => ({ label: `${l} (${count})`, value: l }))];
 });
 
 function hasLabel(issue: Issue, name: string): boolean {
+  if (name === "-") {
+    return !issue.labels?.length;
+  }
   return (issue.labels ?? []).some((l) => l.toLowerCase() === name.toLowerCase());
 }
 
 function inProject(issue: Issue, name: string): boolean {
+  if (name === "-") {
+    return !issue.projects?.length;
+  }
   return (issue.projects ?? []).some((p) => p.toLowerCase() === name.toLowerCase());
 }
 

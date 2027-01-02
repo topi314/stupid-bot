@@ -109,6 +109,16 @@ func (c *commands) tagAutocomplete(e *handler.AutocompleteEvent) error {
 		// What was typed is a choice too, for new ones.
 		choices = append(choices, discord.AutocompleteChoiceString{Name: truncate(value, 100), Value: truncate(value, 100)})
 	}
+	if !list {
+		// The filters can also list the issues without any.
+		none := "No project"
+		if focused.Name == "label" {
+			none = "No labels"
+		}
+		if strings.Contains(strings.ToLower(none), current) || current == noTag {
+			choices = append(choices, discord.AutocompleteChoiceString{Name: none, Value: noTag})
+		}
+	}
 	for _, tag := range tags {
 		if len(choices) == 25 {
 			break
